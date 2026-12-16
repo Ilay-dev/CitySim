@@ -65,36 +65,103 @@ function createEnvironmentMap(renderer: THREE.WebGLRenderer): THREE.Texture {
   return rt.texture;
 }
 
+/** Creates a warm golden-hour clouded sky dome texture matching the reference aesthetic */
+function createSkyDomeTexture(mode: 'day' | 'golden' | 'night'): THREE.CanvasTexture {
+  const c = document.createElement('canvas');
+  c.width = 512;
+  c.height = 256;
+  const ctx = c.getContext('2d')!;
+  const grad = ctx.createLinearGradient(0, 0, 0, 256);
+  if (mode === 'night') {
+    grad.addColorStop(0.0, '#050a18');
+    grad.addColorStop(0.5, '#0c1a36');
+    grad.addColorStop(0.72, '#182b4d');
+    grad.addColorStop(1.0, '#0d1526');
+  } else if (mode === 'golden') {
+    grad.addColorStop(0.0, '#6b94c4');
+    grad.addColorStop(0.32, '#a9b8cf');
+    grad.addColorStop(0.52, '#f2cfa8');
+    grad.addColorStop(0.66, '#f9d9ad');
+    grad.addColorStop(1.0, '#e5c49b');
+  } else {
+    // Warm sunlit European afternoon sky (exact mood of the reference image!)
+    grad.addColorStop(0.0, '#5f9ad6');
+    grad.addColorStop(0.35, '#9ec4e6');
+    grad.addColorStop(0.56, '#f5d9b5');
+    grad.addColorStop(0.68, '#fae3c0');
+    grad.addColorStop(1.0, '#e8cfa9');
+  }
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, 512, 256);
+
+  if (mode !== 'night') {
+    // Soft backlit painted clouds near the horizon
+    for (let i = 0; i < 28; i++) {
+      const cx = ((i * 73 + 29) % 512);
+      const cy = 78 + ((i * 37) % 68);
+      const rx = 28 + ((i * 19) % 44);
+      const ry = 8 + ((i * 11) % 14);
+      const cg = ctx.createRadialGradient(cx, cy - 2, 2, cx, cy, rx);
+      cg.addColorStop(0, 'rgba(255, 248, 232, 0.72)');
+      cg.addColorStop(0.55, 'rgba(235, 206, 174, 0.38)');
+      cg.addColorStop(1, 'rgba(235, 206, 174, 0)');
+      ctx.fillStyle = cg;
+      ctx.beginPath();
+      ctx.ellipse(cx, cy, rx, ry, 0, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  } else {
+    ctx.fillStyle = 'rgba(255,255,255,0.75)';
+    for (let i = 0; i < 120; i++) {
+      ctx.fillRect((i * 97) % 512, (i * 53) % 120, 1.5, 1.5);
+    }
+  }
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
 function createFacadeTexture(mode: 'day' | 'evening' | 'late_night'): THREE.CanvasTexture {
   const c = document.createElement('canvas');
   c.width = 256;
   c.height = 256;
   const ctx = c.getContext('2d')!;
-  ctx.fillStyle = '#f8f6f2';
+  // Warm cream sandstone plaster base (like the reference image!)
+  ctx.fillStyle = '#f5ecd9';
   ctx.fillRect(0, 0, 256, 256);
 
-  for (let y = 0; y < 256; y += 64) {
-    ctx.fillStyle = 'rgba(0,0,0,0.08)';
-    ctx.fillRect(0, y, 256, 5);
+  // Crisp architectural top eave / cornice trim directly under roofline
+  ctx.fillStyle = '#fffaf0';
+  ctx.fillRect(0, 0, 256, 9);
+  ctx.fillStyle = 'rgba(40, 32, 24, 0.22)';
+  ctx.fillRect(0, 9, 256, 4);
+
+  // Subtle floor ledge bands
+  for (let y = 64; y < 256; y += 64) {
+    ctx.fillStyle = 'rgba(45, 36, 28, 0.1)';
+    ctx.fillRect(0, y, 256, 4);
   }
 
   for (let row = 0; row < 4; row++) {
     for (let col = 0; col < 4; col++) {
-      const wx = 14 + col * 60;
-      const wy = 14 + row * 64;
+      const wx = 16 + col * 60;
+      const wy = 18 + row * 62;
       const hash = (row * 11 + col * 17 + 3) % 10;
       const isLit = mode === 'evening' ? hash < 7 : mode === 'late_night' ? hash < 2 : false;
       if (isLit) {
         ctx.fillStyle = '#fde047';
       } else if (mode === 'day') {
-        ctx.fillStyle = '#365270';
+        // Deep crisp architectural dark-slate windows like the reference!
+        ctx.fillStyle = '#1e2733';
       } else {
-        ctx.fillStyle = '#172030';
+        ctx.fillStyle = '#141c28';
       }
-      ctx.fillRect(wx, wy, 36, 38);
-      ctx.strokeStyle = 'rgba(255,255,255,0.45)';
-      ctx.lineWidth = 2;
-      ctx.strokeRect(wx, wy, 36, 38);
+      ctx.fillRect(wx, wy, 32, 36);
+      // Subtle recessed top shadow & crisp sill
+      ctx.fillStyle = 'rgba(0,0,0,0.28)';
+      ctx.fillRect(wx, wy, 32, 5);
+      ctx.fillStyle = '#e2d8c5';
+      ctx.fillRect(wx - 2, wy + 36, 36, 4);
     }
   }
   const tex = new THREE.CanvasTexture(c);
@@ -335,6 +402,10 @@ export class CityThreeRenderer {
   private sunLight: THREE.DirectionalLight;
   private hemiLight: THREE.HemisphereLight;
   private fog: THREE.Fog;
+  private skyDomeMesh: THREE.Mesh;
+  private skyDayTex: THREE.CanvasTexture;
+  private skyGoldenTex: THREE.CanvasTexture;
+  private skyNightTex: THREE.CanvasTexture;
   private streetPointLights: THREE.PointLight[] = [];
 
   private terrainCanvas: HTMLCanvasElement;
@@ -410,17 +481,28 @@ export class CityThreeRenderer {
     this.scene = new THREE.Scene();
     this.envMap = createEnvironmentMap(this.renderer);
     this.scene.environment = this.envMap;
-    this.scene.background = new THREE.Color('#7ec0f5');
-    this.fog = new THREE.Fog('#a6d2f7', 1600, 6200);
+    this.scene.background = new THREE.Color('#f0d4b0');
+    this.fog = new THREE.Fog('#f2d6b3', 1900, 6800);
     this.scene.fog = this.fog;
 
-    this.perspCamera = new THREE.PerspectiveCamera(44, 16 / 9, 4, 10000);
-    this.orthoCamera = new THREE.OrthographicCamera(-600, 600, 340, -340, -2500, 10000);
+    // Warm Golden-Hour Clouded 3D Sky Dome (matches reference image!)
+    this.skyDayTex = createSkyDomeTexture('day');
+    this.skyGoldenTex = createSkyDomeTexture('golden');
+    this.skyNightTex = createSkyDomeTexture('night');
+    this.skyDomeMesh = new THREE.Mesh(
+      new THREE.SphereGeometry(7200, 24, 14),
+      new THREE.MeshBasicMaterial({ map: this.skyDayTex, side: THREE.BackSide, fog: false, depthWrite: false })
+    );
+    this.skyDomeMesh.position.set(WORLD_W * 0.5, 0, WORLD_H * 0.5);
+    this.scene.add(this.skyDomeMesh);
 
-    this.hemiLight = new THREE.HemisphereLight('#e6f4ff', '#657d54', 1.18);
+    this.perspCamera = new THREE.PerspectiveCamera(44, 16 / 9, 4, 12000);
+    this.orthoCamera = new THREE.OrthographicCamera(-600, 600, 340, -340, -2500, 12000);
+
+    this.hemiLight = new THREE.HemisphereLight('#fff2db', '#6c7a52', 1.15);
     this.scene.add(this.hemiLight);
 
-    this.sunLight = new THREE.DirectionalLight('#fff8eb', 2.75);
+    this.sunLight = new THREE.DirectionalLight('#ffeed4', 2.8);
     this.sunLight.position.set(WORLD_W * 0.5 + 900, 1450, WORLD_H * 0.5 - 700);
     this.sunLight.castShadow = true;
     this.sunLight.shadow.mapSize.width = 2048;
@@ -714,8 +796,13 @@ export class CityThreeRenderer {
     }
   }
 
-  /** Batched InstancedMesh Building Builder — collapses ~900 buildings into just 4 GPU draw calls! */
-  private rebuildBuildings(world: WorldState, facadeMode: 'day' | 'evening' | 'late_night', selectedBuildingId: string | null): void {
+  /** Batched InstancedMesh Building Builder — supports heatmap coloring for Mieten/Medizin/Polizei & ghost translucency for ÖPNV/Strom! */
+  private rebuildBuildings(
+    world: WorldState,
+    facadeMode: 'day' | 'evening' | 'late_night',
+    selectedBuildingId: string | null,
+    overlay: OverlayMode
+  ): void {
     this.clearGroup(this.buildingsGroup);
     this.clearGroup(this.specialBuildingsGroup);
     const facadeTex =
@@ -724,6 +811,25 @@ export class CityThreeRenderer {
         : facadeMode === 'evening'
           ? this.eveningFacadeTex
           : this.lateNightFacadeTex;
+
+    const isNetworkGhost = overlay === 'transit' || overlay === 'power';
+    const buildingColorForOverlay = (b: Building, fallback: string): string => {
+      if (overlay === 'land_value') {
+        if (b.tier === 'luxus' || b.landValue >= 72) return '#22c55e';
+        if (b.landValue >= 52) return '#eab308';
+        return '#8b5cf6';
+      }
+      if (overlay === 'health') {
+        if (b.type === 'hospital' || b.type === 'doctor' || b.type === 'pharmacy' || b.type === 'rehab') return '#10b981';
+        return '#64748b';
+      }
+      if (overlay === 'crime') {
+        if (b.type === 'police_station' || b.type === 'courthouse') return '#3b82f6';
+        if (b.type === 'prison') return '#ef4444';
+        return '#64748b';
+      }
+      return fallback;
+    };
 
     const standardBuildings: Building[] = [];
     const specialBuildings: Building[] = [];
@@ -741,12 +847,11 @@ export class CityThreeRenderer {
     ]);
 
     for (const b of world.buildings) {
-      if (b.id === selectedBuildingId) continue; // Selected building renders as cutaway in interiorGroup!
+      if (b.id === selectedBuildingId) continue;
       if (specialTypes.has(b.type)) specialBuildings.push(b);
       else standardBuildings.push(b);
     }
 
-    // 1. Batched InstancedMesh for ALL standard building walls + pitched roofs + flat roofs + chimneys!
     const pitchedList: Building[] = [];
     const flatList: Building[] = [];
     for (const b of standardBuildings) {
@@ -760,10 +865,17 @@ export class CityThreeRenderer {
     if (standardBuildings.length > 0) {
       const wallInst = new THREE.InstancedMesh(
         new THREE.BoxGeometry(1, 1, 1),
-        new THREE.MeshStandardMaterial({ color: '#ffffff', map: facadeTex, roughness: 0.65, metalness: 0.1 }),
+        new THREE.MeshStandardMaterial({
+          color: '#ffffff',
+          map: overlay === 'normal' || isNetworkGhost ? facadeTex : null,
+          roughness: 0.72,
+          metalness: 0.05,
+          transparent: isNetworkGhost,
+          opacity: isNetworkGhost ? 0.52 : 1.0,
+        }),
         standardBuildings.length
       );
-      wallInst.castShadow = true;
+      wallInst.castShadow = !isNetworkGhost;
       wallInst.receiveShadow = true;
       for (let i = 0; i < standardBuildings.length; i++) {
         const b = standardBuildings[i];
@@ -775,7 +887,7 @@ export class CityThreeRenderer {
         this.dummy.scale.set(bw, bh, bd);
         this.dummy.updateMatrix();
         wallInst.setMatrixAt(i, this.dummy.matrix);
-        this.tmpColor.set(b.facadeColor);
+        this.tmpColor.set(buildingColorForOverlay(b, '#f7f1e3'));
         wallInst.setColorAt(i, this.tmpColor);
       }
       if (wallInst.instanceColor) wallInst.instanceColor.needsUpdate = true;
@@ -787,23 +899,31 @@ export class CityThreeRenderer {
       pyrGeo.rotateY(Math.PI / 4);
       const roofInst = new THREE.InstancedMesh(
         pyrGeo,
-        new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 0.68, metalness: 0.06 }),
+        new THREE.MeshStandardMaterial({
+          color: '#ffffff',
+          roughness: 0.65,
+          metalness: 0.04,
+          transparent: isNetworkGhost,
+          opacity: isNetworkGhost ? 0.48 : 1.0,
+        }),
         pitchedList.length
       );
-      roofInst.castShadow = true;
+      roofInst.castShadow = !isNetworkGhost;
       roofInst.receiveShadow = true;
       for (let i = 0; i < pitchedList.length; i++) {
         const b = pitchedList[i];
         const bw = b.w * TILE_SIZE - 4;
         const bd = b.h * TILE_SIZE - 4;
         const bh = Math.max(10, b.height * 16);
-        const roofH = Math.min(18, Math.min(bw, bd) * 0.36);
+        const roofH = Math.min(18, Math.min(bw, bd) * 0.38);
         this.dummy.position.set((b.x + b.w * 0.5) * TILE_SIZE, bh + roofH * 0.5, (b.y + b.h * 0.5) * TILE_SIZE);
         this.dummy.rotation.set(0, 0, 0);
-        this.dummy.scale.set(bw + 2.5, roofH, bd + 2.5);
+        this.dummy.scale.set(bw + 2.8, roofH, bd + 2.8);
         this.dummy.updateMatrix();
         roofInst.setMatrixAt(i, this.dummy.matrix);
-        this.tmpColor.set(b.roofColor);
+        // Vibrant warm terracotta orange like the reference image!
+        const warmTerracotta = i % 3 === 0 ? '#e36f3b' : i % 3 === 1 ? '#d96232' : '#eb7c46';
+        this.tmpColor.set(buildingColorForOverlay(b, warmTerracotta));
         roofInst.setColorAt(i, this.tmpColor);
       }
       if (roofInst.instanceColor) roofInst.instanceColor.needsUpdate = true;
@@ -812,23 +932,29 @@ export class CityThreeRenderer {
 
     if (flatList.length > 0) {
       const flatInst = new THREE.InstancedMesh(
-        new THREE.BoxGeometry(1, 3.2, 1),
-        new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 0.65, metalness: 0.1 }),
+        new THREE.BoxGeometry(1, 3.6, 1),
+        new THREE.MeshStandardMaterial({
+          color: '#ffffff',
+          roughness: 0.68,
+          metalness: 0.08,
+          transparent: isNetworkGhost,
+          opacity: isNetworkGhost ? 0.48 : 1.0,
+        }),
         flatList.length
       );
-      flatInst.castShadow = true;
+      flatInst.castShadow = !isNetworkGhost;
       flatInst.receiveShadow = true;
       for (let i = 0; i < flatList.length; i++) {
         const b = flatList[i];
         const bw = b.w * TILE_SIZE - 4;
         const bd = b.h * TILE_SIZE - 4;
         const bh = Math.max(10, b.height * 16);
-        this.dummy.position.set((b.x + b.w * 0.5) * TILE_SIZE, bh + 1.6, (b.y + b.h * 0.5) * TILE_SIZE);
+        this.dummy.position.set((b.x + b.w * 0.5) * TILE_SIZE, bh + 1.8, (b.y + b.h * 0.5) * TILE_SIZE);
         this.dummy.rotation.set(0, 0, 0);
-        this.dummy.scale.set(bw + 2, 1, bd + 2);
+        this.dummy.scale.set(bw + 2.2, 1, bd + 2.2);
         this.dummy.updateMatrix();
         flatInst.setMatrixAt(i, this.dummy.matrix);
-        this.tmpColor.set(b.roofColor);
+        this.tmpColor.set(buildingColorForOverlay(b, b.roofColor));
         flatInst.setColorAt(i, this.tmpColor);
       }
       if (flatInst.instanceColor) flatInst.instanceColor.needsUpdate = true;
@@ -1182,6 +1308,7 @@ export class CityThreeRenderer {
     }
   }
 
+  /** See-Through Overlay Networks (depthTest: false!) so ÖPNV, Strom/Wasser & Verkehr shine right through buildings! */
   private rebuildOverlay(world: WorldState, overlay: OverlayMode): void {
     this.clearGroup(this.overlayGroup);
     if (overlay === 'power') {
@@ -1189,15 +1316,18 @@ export class CityThreeRenderer {
       const ohPos: number[] = [];
       const deadPos: number[] = [];
       for (const e of world.powerEdges) {
-        if (!e.energized) deadPos.push(e.x1, 4, e.y1, e.x2, 4, e.y2);
-        else if (e.lineKind === 'overhead') ohPos.push(e.x1, 22, e.y1, e.x2, 22, e.y2);
-        else ugPos.push(e.x1, 2.5, e.y1, e.x2, 2.5, e.y2);
+        if (!e.energized) deadPos.push(e.x1, 8, e.y1, e.x2, 8, e.y2);
+        else if (e.lineKind === 'overhead') ohPos.push(e.x1, 24, e.y1, e.x2, 24, e.y2);
+        else ugPos.push(e.x1, 6, e.y1, e.x2, 6, e.y2);
       }
       const addSegs = (arr: number[], color: string) => {
         if (arr.length === 0) return;
         const g = new THREE.BufferGeometry();
         g.setAttribute('position', new THREE.Float32BufferAttribute(arr, 3));
-        this.overlayGroup.add(new THREE.LineSegments(g, new THREE.LineBasicMaterial({ color })));
+        const mat = new THREE.LineBasicMaterial({ color, depthTest: false, transparent: true, opacity: 0.92 });
+        const seg = new THREE.LineSegments(g, mat);
+        seg.renderOrder = 50;
+        this.overlayGroup.add(seg);
       };
       addSegs(ugPos, '#38bdf8');
       addSegs(ohPos, '#facc15');
@@ -1206,16 +1336,71 @@ export class CityThreeRenderer {
       const sewOk: number[] = [];
       const sewHigh: number[] = [];
       for (const s of world.sewageEdges) {
-        if (s.load > 1.0 || !s.connected) sewHigh.push(s.x1, 1.5, s.y1, s.x2, 1.5, s.y2);
-        else sewOk.push(s.x1, 1.5, s.y1, s.x2, 1.5, s.y2);
+        if (s.load > 1.0 || !s.connected) sewHigh.push(s.x1, 4, s.y1, s.x2, 4, s.y2);
+        else sewOk.push(s.x1, 4, s.y1, s.x2, 4, s.y2);
       }
       addSegs(sewOk, '#14b8a6');
       addSegs(sewHigh, '#f97316');
     } else if (overlay === 'transit') {
+      // Glowing thick 3D U-Bahn tubes & Bus lines with depthTest: false so they are 100% visible through all houses!
       for (const line of world.subwayLines) {
         if (line.stationTiles.length < 2) continue;
-        const pts = line.stationTiles.map((st) => new THREE.Vector3((st.x + 0.5) * TILE_SIZE, 5, (st.y + 0.5) * TILE_SIZE));
-        this.overlayGroup.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts), new THREE.LineBasicMaterial({ color: line.color })));
+        const pts = line.stationTiles.map((st) => new THREE.Vector3((st.x + 0.5) * TILE_SIZE, 14, (st.y + 0.5) * TILE_SIZE));
+        const tube = new THREE.Mesh(
+          new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), line.stationTiles.length * 8, 4.5, 8, false),
+          new THREE.MeshBasicMaterial({ color: line.color, depthTest: false, transparent: true, opacity: 0.92 })
+        );
+        tube.renderOrder = 55;
+        this.overlayGroup.add(tube);
+
+        const stGeo = new THREE.SphereGeometry(8.5, 10, 8);
+        const stMat = new THREE.MeshBasicMaterial({ color: '#ffffff', depthTest: false });
+        for (const st of line.stationTiles) {
+          const m = new THREE.Mesh(stGeo, stMat);
+          m.position.set((st.x + 0.5) * TILE_SIZE, 14, (st.y + 0.5) * TILE_SIZE);
+          m.renderOrder = 56;
+          this.overlayGroup.add(m);
+        }
+      }
+      for (const bl of world.busLines) {
+        if (bl.stopTiles.length < 2) continue;
+        const pts = bl.stopTiles.map((st) => new THREE.Vector3((st.x + 0.5) * TILE_SIZE, 10, (st.y + 0.5) * TILE_SIZE));
+        pts.push(pts[0].clone());
+        const tube = new THREE.Mesh(
+          new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), bl.stopTiles.length * 6, 2.8, 6, false),
+          new THREE.MeshBasicMaterial({ color: bl.color, depthTest: false, transparent: true, opacity: 0.85 })
+        );
+        tube.renderOrder = 52;
+        this.overlayGroup.add(tube);
+      }
+    } else if (overlay === 'traffic') {
+      // Glowing road traffic overlay visible right through buildings!
+      const roadTiles = world.tiles.filter((t) => t.type === 'road' || t.type === 'bridge');
+      if (roadTiles.length > 0) {
+        const g = new THREE.PlaneGeometry(TILE_SIZE * 0.72, TILE_SIZE * 0.72);
+        g.rotateX(-Math.PI / 2);
+        const mat = new THREE.MeshBasicMaterial({ color: '#ffffff', depthTest: false, transparent: true, opacity: 0.65 });
+        const inst = new THREE.InstancedMesh(g, mat, roadTiles.length);
+        inst.renderOrder = 45;
+        for (let i = 0; i < roadTiles.length; i++) {
+          const rt = roadTiles[i];
+          this.dummy.position.set((rt.x + 0.5) * TILE_SIZE, 4, (rt.y + 0.5) * TILE_SIZE);
+          this.dummy.rotation.set(0, 0, 0);
+          this.dummy.scale.set(1, 1, 1);
+          this.dummy.updateMatrix();
+          inst.setMatrixAt(i, this.dummy.matrix);
+          const col = rt.hasBikeLane
+            ? '#38bdf8'
+            : rt.trafficDensity > 0.65
+              ? '#ef4444'
+              : rt.trafficDensity > 0.3
+                ? '#f59e0b'
+                : '#22c55e';
+          this.tmpColor.set(col);
+          inst.setColorAt(i, this.tmpColor);
+        }
+        if (inst.instanceColor) inst.instanceColor.needsUpdate = true;
+        this.overlayGroup.add(inst);
       }
     }
   }
@@ -1310,7 +1495,7 @@ export class CityThreeRenderer {
     const isDusk = !isNight && (t < 7.4 || t > 18.2);
     const facadeMode: 'day' | 'evening' | 'late_night' = isLateNight ? 'late_night' : isEveningNight ? 'evening' : 'day';
 
-    let skyHex = '#7dc2f7';
+    let skyHex = '#f2d6b3';
     if (isLateNight) skyHex = '#070e1c';
     else if (isEveningNight) skyHex = '#101d36';
     else if (isDusk) skyHex = '#f0a66e';
@@ -1318,13 +1503,20 @@ export class CityThreeRenderer {
     else if (world.weather === 'fog') skyHex = '#c5d2de';
     else if (world.weather === 'cloudy') skyHex = '#9cb4cc';
 
+    const skyMat = this.skyDomeMesh.material as THREE.MeshBasicMaterial;
+    const desiredSkyTex = isNight ? this.skyNightTex : isDusk ? this.skyGoldenTex : this.skyDayTex;
+    if (skyMat.map !== desiredSkyTex) {
+      skyMat.map = desiredSkyTex;
+      skyMat.needsUpdate = true;
+    }
+    this.skyDomeMesh.visible = projection === 'perspective';
     (this.scene.background as THREE.Color).set(skyHex);
     this.fog.color.set(skyHex);
-    this.fog.near = projection === 'orthographic' ? 9000 : world.weather === 'fog' ? 350 : 1600;
-    this.fog.far = projection === 'orthographic' ? 14000 : world.weather === 'fog' ? 1900 : 6200;
+    this.fog.near = projection === 'orthographic' ? 9000 : world.weather === 'fog' ? 350 : 1900;
+    this.fog.far = projection === 'orthographic' ? 14000 : world.weather === 'fog' ? 1900 : 6800;
 
-    this.sunLight.intensity = isLateNight ? 0.24 : isEveningNight ? 0.36 : isDusk ? 1.75 : world.weather === 'storm' ? 1.15 : 2.85;
-    this.sunLight.color.set(isNight ? '#8cb4e8' : isDusk ? '#ffbe7d' : '#fff9ee');
+    this.sunLight.intensity = isLateNight ? 0.24 : isEveningNight ? 0.36 : isDusk ? 2.1 : world.weather === 'storm' ? 1.2 : 2.85;
+    this.sunLight.color.set(isNight ? '#8cb4e8' : isDusk ? '#ffbe7d' : '#ffefd6');
     this.hemiLight.intensity = isLateNight ? 0.28 : isEveningNight ? 0.42 : 1.18;
     this.renderer.toneMappingExposure = isNight ? 1.05 : 1.24;
     this.lampBulbMat.color.set(isNight ? '#fde047' : '#94a3b8');
@@ -1367,10 +1559,10 @@ export class CityThreeRenderer {
       selectedBuilding = world.buildings.find((b) => b.cells.some((c) => c.x === tx && c.y === ty)) ?? null;
     }
     const selId = selectedBuilding ? selectedBuilding.id : null;
-    const bSig = `${world.seed}:${world.buildings.length}:${world.season}:${facadeMode}:${selId ?? ''}`;
+    const bSig = `${world.seed}:${world.buildings.length}:${world.season}:${facadeMode}:${selId ?? ''}:${overlay}`;
     if (bSig !== this.lastBuildingSig) {
       this.lastBuildingSig = bSig;
-      this.rebuildBuildings(world, facadeMode, selId);
+      this.rebuildBuildings(world, facadeMode, selId, overlay);
     }
     const interiorOccupants = this.updateSelectedBuildingInterior(world, selectedBuilding);
 
@@ -1732,7 +1924,29 @@ export class CityThreeRenderer {
         }
       }
 
-      if (overlay === 'rumors') {
+      if (overlay === 'health') {
+        for (const c of world.citizens) {
+          if (c.illness === 'none') continue;
+          const p = this.projectToScreen(c.x, 12, c.y, viewportW, viewportH);
+          if (!p.visible) continue;
+          hudCtx.strokeStyle = c.illness === 'cancer' ? '#ef4444' : '#a3e635';
+          hudCtx.lineWidth = 2.5;
+          hudCtx.beginPath();
+          hudCtx.arc(p.sx, p.sy, 10, 0, Math.PI * 2);
+          hudCtx.stroke();
+        }
+      } else if (overlay === 'crime') {
+        for (const c of world.citizens) {
+          if (c.role !== 'dealer' && c.role !== 'thief' && c.wantedLevel <= 0) continue;
+          const p = this.projectToScreen(c.x, 12, c.y, viewportW, viewportH);
+          if (!p.visible) continue;
+          hudCtx.strokeStyle = '#ef4444';
+          hudCtx.lineWidth = 2.5;
+          hudCtx.beginPath();
+          hudCtx.arc(p.sx, p.sy, 11, 0, Math.PI * 2);
+          hudCtx.stroke();
+        }
+      } else if (overlay === 'rumors') {
         for (const c of outdoorCitizens) {
           if (!c.rumor) continue;
           const p = this.projectToScreen(c.x, 10, c.y, viewportW, viewportH);
@@ -1761,6 +1975,9 @@ export class CityThreeRenderer {
     this.clearGroup(this.interiorGroup);
     this.clearGroup(this.dynamicGroup);
     this.envMap.dispose();
+    this.skyDayTex.dispose();
+    this.skyGoldenTex.dispose();
+    this.skyNightTex.dispose();
     this.waterRippleTex.dispose();
     this.terrainTexture.dispose();
     this.dayFacadeTex.dispose();
