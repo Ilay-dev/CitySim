@@ -152,19 +152,24 @@ export const Sidebar: React.FC<SidebarProps> = ({
       data-testid="control-sidebar"
       className="hud-drawer w-[296px] shrink-0 h-full flex flex-col justify-between overflow-hidden"
     >
-      {/* Header + 3 Crisp Navigation Tabs */}
-      <div className="px-4 pt-3.5 pb-2.5 border-b border-[#202938] space-y-2.5 bg-[#0f131a]">
-        <div className="flex items-baseline justify-between gap-2">
-          <h1 className="text-[14px] font-semibold tracking-tight text-[#f3f6fa]">
-            City God-Mode
-          </h1>
-          <span className="text-[11px] font-mono tabular-nums text-[#7c8a9e]">
-            {GRID_W}×{GRID_H} · Metropole
-          </span>
+      {/* Header + 3 Crisp Navigation Tabs (matching reference mockup!) */}
+      <div className="px-4 pt-3.5 pb-2.5 border-b border-white/10 space-y-2.5 bg-[#1e2836]/80">
+        <div className="flex items-center gap-2.5">
+          <div className="w-9 h-9 rounded-xl bg-gradient-to-b from-[#f5ca69] to-[#c98827] flex items-center justify-center shadow-md shrink-0">
+            <Crown className="w-5 h-5 text-[#171f2b]" />
+          </div>
+          <div className="min-w-0">
+            <h1 className="text-[15px] font-black tracking-wide uppercase text-[#f5ca69] leading-tight">
+              CITY GOD-MODE
+            </h1>
+            <span className="text-[11px] font-mono tabular-nums text-[#9aa8bc]">
+              Metropole · {GRID_W}×{GRID_H}
+            </span>
+          </div>
         </div>
 
         <div
-          className="grid grid-cols-3 gap-1 bg-[#090c11] p-1 rounded-xl border border-[#1e2634]"
+          className="hud-well grid grid-cols-3 gap-1 p-1 rounded-xl"
           role="tablist"
           aria-label="Steuerungsbereiche"
         >
@@ -343,21 +348,21 @@ export const Sidebar: React.FC<SidebarProps> = ({
               </div>
             )}
 
-            {/* Der Stadtkurier Quick Open Card */}
+            {/* Der Stadtkurier Warm Parchment Card (matching mockup!) */}
             <button
               type="button"
               onClick={onOpenNewspaper}
               data-testid="sidebar-newspaper-btn"
-              className="w-full text-left rounded-xl bg-[#0e131c] hover:bg-[#161e2c] border border-[#243044] px-3 py-2.5 transition-colors space-y-1"
+              className="w-full text-left rounded-xl bg-[#f2ebd9] hover:bg-[#faf5e8] border-2 border-[#cfc4ae] px-3.5 py-2.5 transition-colors space-y-1 shadow-md"
             >
-              <div className="flex items-center justify-between text-[10.5px] font-mono text-[#e0a230]">
-                <span className="flex items-center gap-1.5 font-semibold">
-                  <Newspaper className="w-3.5 h-3.5" />
+              <div className="flex items-center justify-between text-[10.5px] font-mono text-[#78716c]">
+                <span className="flex items-center gap-1.5 font-bold text-[#1c1917] tracking-wider">
+                  <Newspaper className="w-3.5 h-3.5 text-[#92400e]" />
                   <span>DER STADTKURIER</span>
                 </span>
-                <span className="text-[#7e8ca0]">#{newspaper.issueNumber}</span>
+                <span className="font-semibold text-[#57534e]">#{newspaper.issueNumber}</span>
               </div>
-              <p className="text-xs font-medium text-[#e6edf5] line-clamp-2 leading-snug">
+              <p className="font-serif text-[12.5px] font-bold text-[#1c1917] line-clamp-2 leading-snug">
                 {leadHeadline}
               </p>
             </button>
@@ -670,12 +675,12 @@ const MetricTile: React.FC<{
   sub: string;
   valueClass?: string;
 }> = ({ label, value, sub, valueClass = 'text-[#f3f6fa]' }) => (
-  <div className="rounded-xl bg-[#0c1017] border border-[#1f2836] px-2.5 py-2">
-    <div className="text-[10.5px] text-[#7e8ca0] truncate">{label}</div>
-    <div className={`font-mono tabular-nums text-[14px] font-semibold mt-0.5 whitespace-nowrap ${valueClass}`}>
+  <div className="hud-card rounded-xl px-2.5 py-2">
+    <div className="text-[10.5px] text-[#9aa8bc] font-medium truncate">{label}</div>
+    <div className={`font-mono tabular-nums text-[15px] font-bold mt-0.5 whitespace-nowrap ${valueClass}`}>
       {value}
     </div>
-    <div className="font-mono tabular-nums text-[10px] text-[#6a778b] truncate mt-0.5">{sub}</div>
+    <div className="font-mono tabular-nums text-[10px] text-[#8394ab] truncate mt-0.5">{sub}</div>
   </div>
 );
 
@@ -684,11 +689,11 @@ const MiniPulse: React.FC<{ label: string; value: number; warn?: boolean }> = ({
   value,
   warn,
 }) => (
-  <div className="rounded-lg bg-[#0c1017] border border-[#1e2634] px-1.5 py-1.5">
-    <div className={`font-mono tabular-nums text-xs font-semibold ${warn ? 'text-[#fbbf24]' : 'text-[#e2e8f0]'}`}>
+  <div className="hud-card rounded-lg px-1.5 py-1.5">
+    <div className={`font-mono tabular-nums text-xs font-bold ${warn ? 'text-[#f5ca69]' : 'text-white'}`}>
       {value}
     </div>
-    <div className="text-[9.5px] text-[#748296] truncate">{label}</div>
+    <div className="text-[9.5px] text-[#9aa8bc] truncate">{label}</div>
   </div>
 );
 

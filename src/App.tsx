@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Box, Compass, Eye, Layers, Minus, Plus } from 'lucide-react';
+import { Eye } from 'lucide-react';
 import { generateCity } from './sim/cityGenerator';
 import { generateNewspaperEdition } from './sim/newspaper';
 import {
@@ -720,10 +720,13 @@ export default function App() {
       if (keys.has('d') || keys.has('arrowright')) screenDx += panSpeed;
 
       if (screenDx !== 0 || screenDy !== 0) {
-        const cos = Math.cos(-cameraRef.current.rotation);
-        const sin = Math.sin(-cameraRef.current.rotation);
-        cameraRef.current.x += screenDx * cos - screenDy * sin;
-        cameraRef.current.y += screenDx * sin + screenDy * cos;
+        const isInv3D = viewModeRef.current !== '2d';
+        const rot = isInv3D ? -cameraRef.current.rotation : cameraRef.current.rotation;
+        const sign = isInv3D ? -1 : 1;
+        const cos = Math.cos(-rot);
+        const sin = Math.sin(-rot);
+        cameraRef.current.x += sign * (screenDx * cos - screenDy * sin);
+        cameraRef.current.y += sign * (screenDx * sin + screenDy * cos);
         if (followingRef.current) {
           followingRef.current = false;
           setFollowing(false);
@@ -940,8 +943,9 @@ export default function App() {
     if (dragRef.current.mode === 'orbit') {
       dragRef.current.lastX = e.clientX;
       dragRef.current.lastY = e.clientY;
-      cameraRef.current.rotation += dx * 0.0065;
-      cameraRef.current.tilt = Math.max(0.05, Math.min(1.0, cameraRef.current.tilt + dy * 0.0045));
+      // Inverted 3D orbit & tilt drag
+      cameraRef.current.rotation -= dx * 0.0065;
+      cameraRef.current.tilt = Math.max(0.05, Math.min(1.0, cameraRef.current.tilt - dy * 0.0045));
       setTiltDisplay(cameraRef.current.tilt);
       const deg = Math.round(((cameraRef.current.rotation * 180) / Math.PI) % 360);
       setRotationDeg(deg);
@@ -956,10 +960,13 @@ export default function App() {
       dragRef.current.lastY = e.clientY;
       if (Math.abs(dx) + Math.abs(dy) > 0.5) {
         const invZoom = 1 / cameraRef.current.zoom;
-        const cos = Math.cos(-cameraRef.current.rotation);
-        const sin = Math.sin(-cameraRef.current.rotation);
-        const wdx = (-dx * cos + dy * sin) * invZoom;
-        const wdy = (-dx * sin - dy * cos) * invZoom;
+        const isInv3D = viewModeRef.current !== '2d';
+        const rot = isInv3D ? -cameraRef.current.rotation : cameraRef.current.rotation;
+        const sign = isInv3D ? -1 : 1;
+        const cos = Math.cos(-rot);
+        const sin = Math.sin(-rot);
+        const wdx = sign * (-dx * cos + dy * sin) * invZoom;
+        const wdy = sign * (-dx * sin - dy * cos) * invZoom;
         cameraRef.current.x += wdx;
         cameraRef.current.y += wdy;
         if (followingRef.current) {
@@ -1086,18 +1093,18 @@ export default function App() {
               onClose={handleCloseInspector}
             />
 
-            {/* Contextual Overlay Legend */}
+            {/* Contextual Overlay Legend (bottom-left like mockup!) */}
             {activeLegend && (
               <div
-                className="pointer-events-none absolute bottom-20 left-3 z-10 bg-[#11151d]/95 border border-[#263040] rounded-xl px-3 py-2 shadow-xl space-y-1"
+                className="pointer-events-none hud-panel absolute bottom-28 left-3 z-10 rounded-2xl px-3.5 py-2.5 space-y-1.5"
                 aria-label={`Legende ${activeLegend.title}`}
               >
-                <div className="text-[11px] font-semibold text-[#e2e8f0]">{activeLegend.title}</div>
-                <div className="flex flex-wrap items-center gap-3 text-[11px] text-[#b0bac8]">
+                <div className="text-[11.5px] font-semibold text-white">{activeLegend.title}</div>
+                <div className="flex flex-col gap-1 text-[11px] text-[#cbd5e1]">
                   {activeLegend.items.map((item) => (
-                    <span key={item.label} className="flex items-center gap-1.5 whitespace-nowrap">
+                    <span key={item.label} className="flex items-center gap-2 whitespace-nowrap">
                       <span
-                        className="inline-block w-2.5 h-2.5 rounded-sm shrink-0"
+                        className="inline-block w-2.5 h-2.5 rounded-full shrink-0"
                         style={{ backgroundColor: item.color }}
                         aria-hidden="true"
                       />
@@ -1108,148 +1115,21 @@ export default function App() {
               </div>
             )}
 
-            {/* Bottom God-Mode Tool Dock */}
+            {/* Unified Bottom God-Mode Tool Dock + Integrated 3D/Ortho/2D, X-Ray, Tilt & Zoom! */}
             <ToolDock
               activeTool={tool}
               activeRumor={activeRumor}
+              viewMode={viewMode}
+              undergroundXRay={undergroundXRay}
+              tiltDisplay={tiltDisplay}
+              zoomDisplay={zoomDisplay}
               onSelectTool={handleSelectTool}
               onSelectRumor={handleSelectRumor}
+              onSetViewMode={handleSetViewMode}
+              onToggleXRay={handleToggleUndergroundXRay}
+              onChangeTilt={handleChangeTilt}
+              onZoomBy={handleZoomBy}
             />
-
-            {/* Bottom-Right View Mode (3D Three.js / Ortho / 2D), Tilt & Deep-Zoom Pill */}
-            <div
-              data-testid="zoom-pill"
-              className="pointer-events-auto hud-panel absolute bottom-20 right-3 2xl:bottom-3 z-20 flex items-center gap-1 rounded-2xl p-1.5"
-              role="group"
-              aria-label="Ansicht und Zoom"
-            >
-              <div className="hud-well flex items-center gap-0.5 p-0.5 rounded-xl">
-                {(
-                  [
-                    { id: 'perspective', label: '3D', title: 'Echtes 3D-Perspektiv-Rendering (Three.js) mit Horizont & Neigung (V)' },
-                    { id: 'orthographic', label: 'Ortho', title: 'Echte 3D-Orthografische Ansicht (wie in Blender, parallele Projektion)' },
-                    { id: '2d', label: '2D', title: 'Reine 2D-Draufsicht (kein 3D-Rendering, maximale Performance)' },
-                  ] as { id: ViewMode; label: string; title: string }[]
-                ).map((m) => {
-                  const active = viewMode === m.id;
-                  return (
-                    <button
-                      key={m.id}
-                      type="button"
-                      data-testid={`viewmode-${m.id}`}
-                      onClick={(e) => {
-                        e.currentTarget.blur();
-                        handleSetViewMode(m.id);
-                      }}
-                      aria-pressed={active}
-                      title={m.title}
-                      className={`px-2 py-1 rounded-lg text-[11px] font-mono font-semibold flex items-center gap-1 transition-all whitespace-nowrap ${
-                        active
-                          ? 'hud-active'
-                          : 'text-[#a3b1c4] hover:text-[#f8fafc] hover:bg-white/8'
-                      }`}
-                    >
-                      {m.id === 'perspective' && <Box className="w-3 h-3" />}
-                      <span>{m.label}</span>
-                    </button>
-                  );
-                })}
-              </div>
-
-              {(viewMode === 'perspective' || viewMode === 'orthographic') && (
-                <>
-                  <button
-                    type="button"
-                    data-testid="xray-toggle"
-                    onClick={(e) => {
-                      e.currentTarget.blur();
-                      handleToggleUndergroundXRay();
-                    }}
-                    aria-pressed={undergroundXRay}
-                    title="Untergrund-Ansicht (3D X-Ray): Zeigt U-Bahn-Tunnel, Züge, Abwasserrohre & Erdkabel"
-                    className={`px-2 py-1 rounded-lg text-[11px] font-mono font-semibold flex items-center gap-1 transition-all whitespace-nowrap ${
-                      undergroundXRay
-                        ? 'bg-[#0ea5e9] text-[#082f49]'
-                        : 'text-[#a3b1c4] hover:text-[#f8fafc] hover:bg-white/8'
-                    }`}
-                  >
-                    <Layers className="w-3 h-3" />
-                    <span>X-Ray</span>
-                  </button>
-                  <label
-                    className="hidden sm:flex items-center gap-1 px-1.5 text-[10px] font-mono text-[#9aa7ba]"
-                    title="Neigungswinkel (oder Mausrad / Shift+Ziehen)"
-                  >
-                    <span>Neig.</span>
-                    <input
-                      type="range"
-                      min={0.05}
-                      max={1}
-                      step={0.02}
-                      value={tiltDisplay}
-                      onChange={(e) => handleChangeTilt(Number(e.target.value))}
-                      className="w-12 accent-[#e0a230] cursor-pointer"
-                      aria-label="Kameraneigung"
-                    />
-                  </label>
-                </>
-              )}
-
-              {Math.abs(rotationDeg) >= 2 && (
-                <button
-                  type="button"
-                  onClick={(e) => {
-                    e.currentTarget.blur();
-                    handleResetRotation();
-                  }}
-                  title="Kameradrehung & Neigung auf Nordausrichtung zurücksetzen"
-                  className="px-1.5 py-1.5 rounded-xl bg-[#1a2230] hover:bg-[#243045] text-[#cbd5e1] text-[10.5px] font-mono tabular-nums flex items-center gap-1"
-                >
-                  <Compass className="w-3 h-3 text-[#e0a230]" />
-                  <span>{rotationDeg}°</span>
-                </button>
-              )}
-
-              <div className="h-5 w-px bg-[#263040]" aria-hidden="true" />
-
-              <button
-                type="button"
-                onClick={(e) => {
-                  e.currentTarget.blur();
-                  handleZoomBy(0.78);
-                }}
-                aria-label="Herauszoomen"
-                title="Herauszoomen"
-                className="p-1.5 rounded-xl text-[#9aa7ba] hover:text-[#f1f5f9] hover:bg-[#1a2230] transition-colors"
-              >
-                <Minus className="w-3.5 h-3.5" />
-              </button>
-              <span
-                data-testid="zoom-readout"
-                title={
-                  isDetailZoom
-                    ? 'Nahansicht (obere 10%): Live-Aktivitäten der Bürger sichtbar'
-                    : 'Zoomstufe · Mausrad gedrückt halten: Kamera drehen & neigen'
-                }
-                className={`font-mono tabular-nums text-[11px] px-1 min-w-[36px] text-center whitespace-nowrap ${
-                  isDetailZoom ? 'text-[#f3c25b] font-semibold' : 'text-[#9aa7ba]'
-                }`}
-              >
-                {zoomDisplay.toFixed(1)}x
-              </span>
-              <button
-                type="button"
-                onClick={(e) => {
-                  e.currentTarget.blur();
-                  handleZoomBy(1.28);
-                }}
-                aria-label="Hineinzoomen"
-                title="Hineinzoomen (bis 14.0x für Nahansicht auf Straßen- & Fassadenhöhe)"
-                className="p-1.5 rounded-xl text-[#9aa7ba] hover:text-[#f1f5f9] hover:bg-[#1a2230] transition-colors"
-              >
-                <Plus className="w-3.5 h-3.5" />
-              </button>
-            </div>
           </>
         )}
 

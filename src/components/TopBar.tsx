@@ -2,7 +2,6 @@ import React, { useEffect, useRef, useState } from 'react';
 import {
   Activity,
   Car,
-  ChevronDown,
   Cloud,
   CloudFog,
   CloudLightning,
@@ -10,12 +9,10 @@ import {
   Film,
   Flame,
   Map,
-  MessageCircle,
   Newspaper,
-  PanelRightClose,
-  PanelRightOpen,
   Pause,
   RotateCcw,
+  Settings,
   Shield,
   Snowflake,
   Sun,
@@ -51,34 +48,27 @@ interface TopBarProps {
 }
 
 const OVERLAYS: { id: OverlayMode; label: string; title: string; icon: React.ReactNode }[] = [
-  { id: 'normal', label: 'Karte', title: 'Standard-Kartenansicht', icon: <Map className="w-3.5 h-3.5" /> },
-  { id: 'traffic', label: 'Verkehr', title: 'Verkehrsfluss, Staus & Radwege', icon: <Car className="w-3.5 h-3.5" /> },
-  { id: 'land_value', label: 'Mieten', title: 'Mieten, Bodenwert & Verfall', icon: <TrendingUp className="w-3.5 h-3.5" /> },
-  { id: 'power', label: 'Strom/Abwasser', title: 'Stromnetz (Erdkabel & Freileitungen), Umspannwerke & Abwassersystem', icon: <Zap className="w-3.5 h-3.5" /> },
-  { id: 'transit', label: 'ÖPNV', title: 'U-Bahn-Netz (Innenstadt), Busse & Flughafen', icon: <TrainFront className="w-3.5 h-3.5" /> },
-  { id: 'health', label: 'Medizin', title: 'Krankheiten, Kliniken, Ärzte & Apotheken', icon: <Activity className="w-3.5 h-3.5" /> },
-  { id: 'crime', label: 'Polizei', title: 'Kriminalität, Razzien, Polizei & Gefängnis', icon: <Shield className="w-3.5 h-3.5" /> },
-  { id: 'rumors', label: 'Trends', title: '12 Trends, Gerüchte & Stimmungen', icon: <MessageCircle className="w-3.5 h-3.5" /> },
+  { id: 'normal', label: 'Karte', title: 'Standard-Kartenansicht', icon: <Map className="w-3.5 h-3.5 text-[#f2c15a]" /> },
+  { id: 'traffic', label: 'Verkehr', title: 'Verkehrsfluss, Staus & Radwege', icon: <Car className="w-3.5 h-3.5 text-[#f87171]" /> },
+  { id: 'land_value', label: 'Mieten', title: 'Mieten, Bodenwert & Verfall', icon: <TrendingUp className="w-3.5 h-3.5 text-[#fbbf24]" /> },
+  { id: 'power', label: 'Strom & Wasser', title: 'Stromnetz (Erdkabel & Freileitungen), Umspannwerke & Abwasser', icon: <Zap className="w-3.5 h-3.5 text-[#38bdf8]" /> },
+  { id: 'transit', label: 'ÖPNV', title: 'U-Bahn-Netz, Buslinien & Flughafen', icon: <TrainFront className="w-3.5 h-3.5 text-[#60a5fa]" /> },
+  { id: 'health', label: 'Medizin', title: 'Krankheiten, Kliniken, Ärzte & Apotheken', icon: <Activity className="w-3.5 h-3.5 text-[#f43f5e]" /> },
+  { id: 'crime', label: 'Polizei', title: 'Kriminalität, Razzien, Polizei & Gericht', icon: <Shield className="w-3.5 h-3.5 text-[#3b82f6]" /> },
+  { id: 'rumors', label: 'Trends', title: '12 Trends, Gerüchte & Stimmungen', icon: <TrendingUp className="w-3.5 h-3.5 text-[#a78bfa]" /> },
 ];
 
-const WEATHERS: { id: WeatherType; icon: React.ReactNode }[] = [
-  { id: 'sun', icon: <Sun className="w-3.5 h-3.5 text-[#f5c451]" /> },
-  { id: 'cloudy', icon: <Cloud className="w-3.5 h-3.5 text-[#cbd5e1]" /> },
-  { id: 'rain', icon: <CloudRain className="w-3.5 h-3.5 text-[#60a5fa]" /> },
-  { id: 'storm', icon: <CloudLightning className="w-3.5 h-3.5 text-[#a78bfa]" /> },
-  { id: 'heatwave', icon: <Flame className="w-3.5 h-3.5 text-[#fb923c]" /> },
-  { id: 'snow', icon: <Snowflake className="w-3.5 h-3.5 text-[#bae6fd]" /> },
-  { id: 'fog', icon: <CloudFog className="w-3.5 h-3.5 text-[#94a3b8]" /> },
+const WEATHERS: { id: WeatherType; icon: React.ReactNode; bigIcon: React.ReactNode }[] = [
+  { id: 'sun', icon: <Sun className="w-3.5 h-3.5 text-[#facc15]" />, bigIcon: <Sun className="w-7 h-7 text-[#facc15] drop-shadow-[0_0_8px_rgba(250,204,21,0.55)]" /> },
+  { id: 'cloudy', icon: <Cloud className="w-3.5 h-3.5 text-[#cbd5e1]" />, bigIcon: <Cloud className="w-7 h-7 text-[#cbd5e1]" /> },
+  { id: 'rain', icon: <CloudRain className="w-3.5 h-3.5 text-[#60a5fa]" />, bigIcon: <CloudRain className="w-7 h-7 text-[#60a5fa]" /> },
+  { id: 'storm', icon: <CloudLightning className="w-3.5 h-3.5 text-[#a78bfa]" />, bigIcon: <CloudLightning className="w-7 h-7 text-[#a78bfa]" /> },
+  { id: 'heatwave', icon: <Flame className="w-3.5 h-3.5 text-[#fb923c]" />, bigIcon: <Flame className="w-7 h-7 text-[#fb923c]" /> },
+  { id: 'snow', icon: <Snowflake className="w-3.5 h-3.5 text-[#bae6fd]" />, bigIcon: <Snowflake className="w-7 h-7 text-[#bae6fd]" /> },
+  { id: 'fog', icon: <CloudFog className="w-3.5 h-3.5 text-[#94a3b8]" />, bigIcon: <CloudFog className="w-7 h-7 text-[#94a3b8]" /> },
 ];
 
 const SPEEDS: SpeedMultiplier[] = [0, 0.5, 1, 5, 30];
-
-function speedTitle(s: SpeedMultiplier): string {
-  if (s === 0) return 'Pause (Leertaste)';
-  if (s === 0.5) return '0.5x — Zeitlupe';
-  if (s === 1) return '1x — Echtzeit-Takt';
-  return `${s}x Geschwindigkeit`;
-}
 
 export const TopBar: React.FC<TopBarProps> = ({
   stats,
@@ -114,163 +104,133 @@ export const TopBar: React.FC<TopBarProps> = ({
   const shortWeekday = stats.weekdayLabel.slice(0, 2);
 
   return (
-    <header className="pointer-events-none absolute top-3 left-3 right-3 z-20 flex flex-wrap items-center justify-between gap-2">
-      {/* Left Cluster: Speeds [Pause, 0.5x, 1x, 5x, 30x] · Clock & Season · 7-Weather Popover */}
+    <header className="pointer-events-none absolute top-3 left-3 right-3 z-20 flex flex-wrap items-start justify-between gap-2.5">
+      {/* Top-Left Compact Weather + Clock + Speed Card (matching mockup!) */}
       <div
+        ref={weatherRef}
         data-testid="topbar-left"
-        className="pointer-events-auto hud-panel flex items-center gap-1.5 rounded-xl px-1.5 py-1 shrink-0"
+        className="pointer-events-auto relative hud-panel rounded-2xl px-3 py-2 flex items-center gap-2.5 shrink-0"
       >
-        {/* Speed Segmented Control */}
-        <div
-          className="hud-well flex items-center gap-0.5 p-0.5 rounded-lg"
-          role="group"
-          aria-label="Simulationsgeschwindigkeit"
+        <button
+          type="button"
+          data-testid="weather-button"
+          onClick={(e) => {
+            e.currentTarget.blur();
+            setWeatherOpen((p) => !p);
+          }}
+          title={`Wetter: ${WEATHER_LABELS_DE[weather]} (klicken zum Wechseln)`}
+          className="p-1 rounded-xl hover:bg-white/8 transition-colors shrink-0"
         >
-          {SPEEDS.map((s) => {
-            const active = speed === s;
-            return (
+          {currentWeatherDef.bigIcon}
+        </button>
+
+        <div className="flex flex-col gap-1.5">
+          <div
+            data-testid="sim-clock"
+            className="flex items-center gap-1.5 text-[11.5px] text-[#e2e8f0] font-medium whitespace-nowrap"
+          >
+            <span className="font-mono font-semibold text-white">{stats.timeLabel}</span>
+            <span className="text-white/30">·</span>
+            <span className={stats.isWeekend ? 'text-[#f2c15a]' : 'text-[#cbd5e1]'}>
+              {shortWeekday} T{stats.day}
+            </span>
+            <span className="text-white/30">·</span>
+            <span className="text-[#cbd5e1]">{stats.seasonLabel}</span>
+            <span className="text-white/30">·</span>
+            <span className="text-[#cbd5e1]">{WEATHER_LABELS_DE[weather]}</span>
+          </div>
+
+          <div
+            className="flex items-center gap-1"
+            role="group"
+            aria-label="Simulationsgeschwindigkeit"
+          >
+            {SPEEDS.map((s) => {
+              const active = speed === s;
+              return (
+                <button
+                  key={s}
+                  type="button"
+                  data-testid={`speed-${s}`}
+                  onClick={(e) => {
+                    e.currentTarget.blur();
+                    onSpeedChange(s);
+                  }}
+                  aria-label={s === 0 ? 'Pause' : `Geschwindigkeit ${s}x`}
+                  aria-pressed={active}
+                  className={`px-2 py-0.5 text-[11px] font-mono font-semibold rounded-md transition-all whitespace-nowrap flex items-center justify-center ${
+                    active
+                      ? 'bg-[#f2c15a] text-[#18202c] shadow-sm'
+                      : 'bg-[#1a2330]/90 text-[#9aa8bc] hover:text-white hover:bg-[#263345]'
+                  }`}
+                >
+                  {s === 0 ? <Pause className="w-3 h-3" /> : `${s}x`}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        {weatherOpen && (
+          <div
+            role="menu"
+            aria-label="Wetter auswählen"
+            className="absolute left-0 top-full mt-2 w-40 rounded-xl hud-panel p-1.5 space-y-0.5 z-40"
+          >
+            {WEATHERS.map((w) => (
               <button
-                key={s}
+                key={w.id}
                 type="button"
-                title={speedTitle(s)}
-                data-testid={`speed-${s}`}
-                onClick={(e) => {
-                  e.currentTarget.blur();
-                  onSpeedChange(s);
+                onClick={() => {
+                  onWeatherChange(w.id);
+                  setWeatherOpen(false);
                 }}
-                aria-label={s === 0 ? 'Pause' : `Geschwindigkeit ${s}x`}
-                aria-pressed={active}
-                className={`px-1.5 py-1 text-[11px] font-mono tabular-nums rounded-md transition-all whitespace-nowrap shrink-0 flex items-center justify-center ${
-                  active
-                    ? 'hud-active font-semibold'
-                    : 'text-[#9aa7ba] hover:text-[#f8fafc] hover:bg-white/8'
+                className={`w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-xs transition-colors ${
+                  weather === w.id
+                    ? 'bg-white/15 text-white font-semibold'
+                    : 'text-[#cbd5e1] hover:bg-white/8'
                 }`}
               >
-                {s === 0 ? <Pause className="w-3 h-3" /> : <span>{`${s}x`}</span>}
+                {w.icon}
+                <span>{WEATHER_LABELS_DE[w.id]}</span>
               </button>
-            );
-          })}
-        </div>
-
-        {/* Clean Unboxed Digital Clock + Weekday + Season */}
-        <div
-          className="flex items-center gap-1.5 text-xs whitespace-nowrap shrink-0 px-1"
-          data-testid="sim-clock"
-          title={`${stats.weekdayLabel}, Tag ${stats.day} · ${stats.seasonLabel} · ${stats.phaseLabel}`}
-        >
-          <span className="font-mono tabular-nums text-[12.5px] font-semibold text-[#f3f6fa]">
-            {stats.timeLabel}
-          </span>
-          <span className="text-[#414d60]" aria-hidden="true">
-            ·
-          </span>
-          <span
-            className={`font-mono text-[11.5px] ${
-              stats.isWeekend ? 'text-[#e0a230] font-medium' : 'text-[#9aa7ba]'
-            }`}
-          >
-            {shortWeekday} T{stats.day}
-          </span>
-          <span className="hidden xl:inline text-[#414d60]" aria-hidden="true">
-            ·
-          </span>
-          <span className="hidden xl:inline text-[11.5px] text-[#b4c0d0]">{stats.seasonLabel}</span>
-        </div>
-
-        <div className="h-4 w-px bg-[#263040]" aria-hidden="true" />
-
-        {/* Compact 7-Weather Dropdown */}
-        <div ref={weatherRef} className="relative">
-          <button
-            type="button"
-            data-testid="weather-button"
-            aria-expanded={weatherOpen}
-            title={`Wetter: ${WEATHER_LABELS_DE[weather]} (klicken zum Wechseln)`}
-            onClick={(e) => {
-              e.currentTarget.blur();
-              setWeatherOpen((prev) => !prev);
-            }}
-            className="flex items-center gap-1 px-2 py-1 rounded-lg bg-[#0a0d13] hover:bg-[#18202e] border border-[#1f2735] text-[11.5px] text-[#e2e8f0] transition-colors whitespace-nowrap"
-          >
-            {currentWeatherDef.icon}
-            <span className="hidden 2xl:inline">{WEATHER_LABELS_DE[weather]}</span>
-            <ChevronDown className="w-3 h-3 text-[#7e8ca0]" />
-          </button>
-
-          {weatherOpen && (
-            <div
-              role="menu"
-              aria-label="Wetter auswählen"
-              className="absolute left-0 top-full mt-2 w-40 rounded-xl bg-[#11151d]/98 border border-[#2a3548] p-1.5 shadow-2xl space-y-0.5 z-40"
-            >
-              {WEATHERS.map((w) => {
-                const active = weather === w.id;
-                return (
-                  <button
-                    key={w.id}
-                    type="button"
-                    role="menuitemradio"
-                    aria-checked={active}
-                    onClick={() => {
-                      onWeatherChange(w.id);
-                      setWeatherOpen(false);
-                    }}
-                    className={`w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-xs transition-colors ${
-                      active
-                        ? 'bg-[#232e42] text-[#f8fafc] font-medium'
-                        : 'text-[#9aa7ba] hover:text-[#f1f5f9] hover:bg-[#18202d]'
-                    }`}
-                  >
-                    {w.icon}
-                    <span>{WEATHER_LABELS_DE[w.id]}</span>
-                  </button>
-                );
-              })}
-            </div>
-          )}
-        </div>
+            ))}
+          </div>
+        )}
       </div>
 
-      {/* Right Cluster: Compact Map Lenses · Zeitung · Kinomodus · Reset · Sound · Drawer */}
+      {/* Top-Center Floating Pill Bar (Map Lenses + Zeitung + Steuerung) */}
       <div
         data-testid="topbar-right"
-        className="pointer-events-auto hud-panel flex items-center gap-1 rounded-xl px-1.5 py-1 max-w-full overflow-x-auto sim-scroll"
+        className="pointer-events-auto hud-panel rounded-xl px-1.5 py-1 flex items-center gap-0.5 max-w-full overflow-x-auto sim-scroll mx-auto"
       >
-        <div
-          className="hud-well flex items-center gap-0.5 p-0.5 rounded-lg shrink-0"
-          role="group"
-          aria-label="Karten-Ebenen"
-        >
-          {OVERLAYS.map((ov) => {
-            const active = overlay === ov.id;
-            return (
-              <button
-                key={ov.id}
-                type="button"
-                title={ov.title}
-                aria-label={ov.label}
-                data-testid={`overlay-${ov.id}`}
-                onClick={(e) => {
-                  e.currentTarget.blur();
-                  onOverlayChange(ov.id);
-                }}
-                aria-pressed={active}
-                className={`px-1.5 py-1 text-[11px] rounded-md transition-all whitespace-nowrap shrink-0 flex items-center gap-1 ${
-                  active
-                    ? 'hud-active font-semibold'
-                    : 'text-[#9aa7ba] hover:text-[#f8fafc] hover:bg-white/8'
-                }`}
-              >
-                {ov.icon}
-                <span className={active ? 'inline' : 'hidden 2xl:inline'}>{ov.label}</span>
-              </button>
-            );
-          })}
-        </div>
+        {OVERLAYS.map((ov) => {
+          const active = overlay === ov.id;
+          return (
+            <button
+              key={ov.id}
+              type="button"
+              title={ov.title}
+              data-testid={`overlay-${ov.id}`}
+              onClick={(e) => {
+                e.currentTarget.blur();
+                onOverlayChange(ov.id);
+              }}
+              aria-pressed={active}
+              className={`px-2 py-1.5 rounded-lg text-[11.5px] font-medium transition-all whitespace-nowrap shrink-0 flex items-center gap-1.5 ${
+                active
+                  ? 'bg-[#364458] text-white shadow-inner border border-white/15'
+                  : 'text-[#cbd5e1] hover:text-white hover:bg-white/8'
+              }`}
+            >
+              {ov.icon}
+              <span>{ov.label}</span>
+            </button>
+          );
+        })}
 
-        <div className="h-4 w-px bg-[#263040]" aria-hidden="true" />
+        <div className="h-4 w-px bg-white/12 mx-1 shrink-0" />
 
-        {/* Der Stadtkurier Newspaper */}
         <button
           type="button"
           data-testid="open-newspaper"
@@ -278,82 +238,55 @@ export const TopBar: React.FC<TopBarProps> = ({
             e.currentTarget.blur();
             onOpenNewspaper();
           }}
-          aria-label="Stadtzeitung Der Stadtkurier öffnen"
-          title="Der Stadtkurier — Aktuelle Stadtzeitung (Z)"
-          className="px-1.5 py-1.5 rounded-lg text-[#d6e0ec] hover:text-[#ffffff] hover:bg-[#1b2333] transition-colors shrink-0 flex items-center gap-1 text-[11px]"
+          title="Der Stadtkurier — Stadtzeitung im Vollbild (Z)"
+          className="px-2 py-1.5 rounded-lg text-[11.5px] font-medium text-[#e2e8f0] hover:text-white hover:bg-white/10 transition-colors shrink-0 flex items-center gap-1.5 whitespace-nowrap"
         >
-          <Newspaper className="w-3.5 h-3.5 text-[#e0a230]" />
-          <span className="hidden xl:inline">Zeitung</span>
-        </button>
-
-        {/* Cinema Mode */}
-        <button
-          type="button"
-          data-testid="cinema-toggle"
-          onClick={(e) => {
-            e.currentTarget.blur();
-            onToggleCinema();
-          }}
-          aria-label="Kinomodus aktivieren"
-          title="Kinomodus — gesamte Oberfläche ausblenden (C)"
-          className="p-1.5 rounded-lg text-[#8e9bad] hover:text-[#f1f5f9] hover:bg-[#1b2230] transition-colors shrink-0"
-        >
-          <Film className="w-3.5 h-3.5" />
+          <Newspaper className="w-3.5 h-3.5 text-[#f2ebd9]" />
+          <span>Zeitung</span>
         </button>
 
         <button
           type="button"
-          onClick={(e) => {
-            e.currentTarget.blur();
-            onResetCamera();
-          }}
-          aria-label="Kamera zentrieren"
-          title="Kamera, Drehung & Neigung zurücksetzen (R)"
-          className="p-1.5 rounded-lg text-[#8e9bad] hover:text-[#f1f5f9] hover:bg-[#1b2230] transition-colors shrink-0"
-        >
-          <RotateCcw className="w-3.5 h-3.5" />
-        </button>
-
-        <button
-          type="button"
-          onClick={(e) => {
-            e.currentTarget.blur();
-            onToggleMute();
-          }}
-          aria-label={muted ? 'Ton einschalten' : 'Ton stummschalten'}
-          aria-pressed={!muted}
-          title={muted ? 'Ton & Stadt-Atmosphäre einschalten (M)' : 'Ton stummschalten (M)'}
-          className={`p-1.5 rounded-lg transition-colors shrink-0 ${
-            muted
-              ? 'text-[#6e7b8f] hover:text-[#f1f5f9] hover:bg-[#1b2230]'
-              : 'text-[#e0a230] hover:bg-[#1b2230]'
-          }`}
-        >
-          {muted ? <VolumeX className="w-3.5 h-3.5" /> : <Volume2 className="w-3.5 h-3.5" />}
-        </button>
-
-        <button
-          type="button"
+          data-testid="sidebar-toggle"
           onClick={(e) => {
             e.currentTarget.blur();
             onToggleSidebar();
           }}
-          data-testid="sidebar-toggle"
-          aria-label={sidebarOpen ? 'Steuerung ausblenden' : 'Steuerung einblenden'}
-          aria-expanded={sidebarOpen}
           title={sidebarOpen ? 'Steuerung ausblenden' : 'Steuerung einblenden'}
-          className={`px-2 py-1.5 rounded-lg text-[11px] font-medium transition-colors shrink-0 flex items-center gap-1 whitespace-nowrap ${
-            sidebarOpen
-              ? 'bg-[#202837] text-[#e2e8f0] hover:bg-[#2a3446]'
-              : 'bg-[#e0a230] text-[#0c1016] font-semibold'
+          className={`px-2 py-1.5 rounded-lg text-[11.5px] font-medium transition-colors shrink-0 flex items-center gap-1.5 whitespace-nowrap ${
+            sidebarOpen ? 'bg-white/10 text-white' : 'text-[#cbd5e1] hover:text-white hover:bg-white/8'
           }`}
         >
-          {sidebarOpen ? (
-            <PanelRightClose className="w-3.5 h-3.5" />
-          ) : (
-            <PanelRightOpen className="w-3.5 h-3.5" />
-          )}
-          <span className={sidebarOpen ? 'hidden 2xl:inline' : 'inline'}>Steuerung</span>
+          <Settings className="w-3.5 h-3.5 text-[#94a3b8]" />
+          <span>Steuerung</span>
+        </button>
+
+        <div className="h-4 w-px bg-white/12 mx-0.5 shrink-0" />
+
+        <button
+          type="button"
+          data-testid="cinema-toggle"
+          onClick={onToggleCinema}
+          title="Kinomodus (C)"
+          className="p-1.5 rounded-lg text-[#94a3b8] hover:text-white hover:bg-white/8 shrink-0"
+        >
+          <Film className="w-3.5 h-3.5" />
+        </button>
+        <button
+          type="button"
+          onClick={onResetCamera}
+          title="Kamera zurücksetzen (R)"
+          className="p-1.5 rounded-lg text-[#94a3b8] hover:text-white hover:bg-white/8 shrink-0"
+        >
+          <RotateCcw className="w-3.5 h-3.5" />
+        </button>
+        <button
+          type="button"
+          onClick={onToggleMute}
+          title={muted ? 'Ton einschalten (M)' : 'Ton stummschalten (M)'}
+          className="p-1.5 rounded-lg text-[#94a3b8] hover:text-white hover:bg-white/8 shrink-0"
+        >
+          {muted ? <VolumeX className="w-3.5 h-3.5" /> : <Volume2 className="w-3.5 h-3.5 text-[#f2c15a]" />}
         </button>
       </div>
     </header>
