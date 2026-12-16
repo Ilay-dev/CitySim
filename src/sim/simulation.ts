@@ -246,12 +246,12 @@ export function recalculateSewageGrid(world: WorldState): void {
     t.sewageOverflow = 0;
 
     if (t.type === 'sewage_plant' && t.fire < 50) {
-      totalCapacity += 280;
+      totalCapacity += 460;
       dist[i] = 0;
       t.sewageConnected = true;
       queue.push(i);
     } else if (t.type === 'pump_station' && t.fire < 50) {
-      totalCapacity += 110;
+      totalCapacity += 160;
     }
   }
 

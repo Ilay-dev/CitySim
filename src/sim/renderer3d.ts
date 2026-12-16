@@ -605,9 +605,10 @@ export class CityThreeRenderer {
         const roofMat = new THREE.MeshLambertMaterial({ color: b.roofColor });
         if (b.roofStyle === 'gable_terracotta' || b.roofStyle === 'hip_terracotta' || b.roofStyle === 'farm_barn') {
           const roofH = Math.min(18, Math.min(bw, bd) * 0.36);
-          const pyramid = new THREE.Mesh(new THREE.ConeGeometry(Math.max(bw, bd) * 0.72, roofH, 4), roofMat);
-          pyramid.rotation.y = Math.PI / 4;
-          pyramid.scale.set(bw / Math.max(bw, bd), 1, bd / Math.max(bw, bd));
+          const pyramidGeo = new THREE.ConeGeometry(Math.SQRT1_2, roofH, 4);
+          pyramidGeo.rotateY(Math.PI / 4);
+          const pyramid = new THREE.Mesh(pyramidGeo, roofMat);
+          pyramid.scale.set(bw, 1, bd);
           pyramid.position.y = bh + roofH * 0.5;
           pyramid.castShadow = true;
           grp.add(pyramid);

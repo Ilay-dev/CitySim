@@ -415,7 +415,7 @@ export const ToolDock: React.FC<ToolDockProps> = ({
   return (
     <div
       data-testid="tool-dock"
-      className="pointer-events-none absolute bottom-3 left-3 right-56 z-20 flex flex-col items-start lg:items-center gap-2"
+      className="pointer-events-none absolute bottom-3 left-3 right-80 z-20 flex flex-col items-start lg:items-center gap-2"
     >
       {/* Contextual 12-Trend / Rumor Selector */}
       {activeTool === 'rumor' && (
