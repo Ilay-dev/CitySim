@@ -54,6 +54,15 @@ const DEFAULT_SETTINGS: SimulationSettings = {
   talkativeness: 54,
   disasterRate: 24,
   emergencyBudget: 100,
+  laws: {
+    freeTransit: false,
+    nightCurfew: false,
+    greenEnergySubsidy: false,
+    carFreeCenter: false,
+    universalHealthcare: false,
+    strictPolicing: false,
+    festivalCulture: false,
+  },
 };
 
 function createInitialWorld(): WorldState {
@@ -159,6 +168,7 @@ const PAINTABLE_TOOLS = new Set<ToolMode>([
   'power_line',
   'sewage_pipe',
   'pump_station',
+  'crop_field',
   'solar_park',
   'coal_plant',
   'fire',
@@ -317,8 +327,8 @@ export default function App() {
     const rect = canvas.getBoundingClientRect();
     const sx = clientX - rect.left;
     const sy = clientY - rect.top;
-    if (viewModeRef.current === 'perspective' && threeRef.current) {
-      return threeRef.current.screenToWorld(sx, sy, rect.width, rect.height, cameraRef.current);
+    if ((viewModeRef.current === 'perspective' || viewModeRef.current === 'orthographic') && threeRef.current) {
+      return threeRef.current.screenToWorld(sx, sy, rect.width, rect.height, cameraRef.current, viewModeRef.current);
     }
     return screenToWorld(sx, sy, rect.width, rect.height, cameraRef.current);
   }, []);
@@ -363,8 +373,9 @@ export default function App() {
   const handleSetViewMode = useCallback((mode: ViewMode) => {
     viewModeRef.current = mode;
     setViewMode(mode);
-    // Dispose Three.js immediately when leaving perspective mode -> ZERO 3D GPU overhead in 2D / Ortho!
-    if (mode !== 'perspective' && threeRef.current) {
+    // Dispose Three.js immediately when entering 2D mode -> ZERO 3D GPU overhead in 2D!
+    // Perspective & Orthographic both use real Three.js 3D (like Blender's Perspective / Ortho switch!)
+    if (mode === '2d' && threeRef.current) {
       threeRef.current.dispose();
       threeRef.current = null;
     }
@@ -729,9 +740,9 @@ export default function App() {
       cameraRef.current.x = Math.max(-320, Math.min(maxX, cameraRef.current.x));
       cameraRef.current.y = Math.max(-320, Math.min(maxY, cameraRef.current.y));
 
-      // 4. Render Frame: True Three.js 3D in Perspective Mode, ZERO 3D (pure 2D Canvas) in Orthographic / 2D Modes!
+      // 4. Render Frame: True Three.js 3D (Perspective OR Blender-style 3D Orthographic), ZERO 3D in 2D Mode!
       const ctx = canvas.getContext('2d');
-      if (viewModeRef.current === 'perspective') {
+      if (viewModeRef.current === 'perspective' || viewModeRef.current === 'orthographic') {
         const glCanvas = glCanvasRef.current;
         if (glCanvas && !threeRef.current) {
           threeRef.current = new CityThreeRenderer(glCanvas);
@@ -742,6 +753,7 @@ export default function App() {
             world,
             {
               camera: cameraRef.current,
+              projection: viewModeRef.current,
               overlay: overlayRef.current,
               selection: selectedRef.current,
               activeTool: toolRef.current,
@@ -760,7 +772,7 @@ export default function App() {
         if (ctx) {
           renderWorld(ctx, world, {
             camera: cameraRef.current,
-            is3D: viewModeRef.current === 'orthographic',
+            is3D: false,
             overlay: overlayRef.current,
             selection: selectedRef.current,
             activeTool: toolRef.current,
@@ -972,8 +984,8 @@ export default function App() {
         className="relative flex-1 h-full overflow-hidden"
         aria-label="Interaktive Stadtkarte"
       >
-        {/* WebGL Three.js Canvas — ONLY mounted in true 3D Perspective mode (zero 3D overhead in Ortho/2D!) */}
-        {viewMode === 'perspective' && (
+        {/* WebGL Three.js Canvas — mounted in 3D Perspective & 3D Orthographic (Blender-style), ZERO WebGL in 2D! */}
+        {(viewMode === 'perspective' || viewMode === 'orthographic') && (
           <canvas
             ref={glCanvasRef}
             data-testid="city-webgl-canvas"
@@ -1081,8 +1093,8 @@ export default function App() {
               <div className="flex items-center gap-0.5 bg-[#0a0d13] p-0.5 rounded-xl border border-[#1f2735]">
                 {(
                   [
-                    { id: 'perspective', label: '3D', title: 'Echtes 3D-Rendering (Three.js) mit Horizont & Neigung (V)' },
-                    { id: 'orthographic', label: 'Ortho', title: 'Orthografische 2D-Canvas-Ansicht (kein WebGL, für schwächere PCs)' },
+                    { id: 'perspective', label: '3D', title: 'Echtes 3D-Perspektiv-Rendering (Three.js) mit Horizont & Neigung (V)' },
+                    { id: 'orthographic', label: 'Ortho', title: 'Echte 3D-Orthografische Ansicht (wie in Blender, parallele Projektion)' },
                     { id: '2d', label: '2D', title: 'Reine 2D-Draufsicht (kein 3D-Rendering, maximale Performance)' },
                   ] as { id: ViewMode; label: string; title: string }[]
                 ).map((m) => {
@@ -1111,7 +1123,7 @@ export default function App() {
                 })}
               </div>
 
-              {viewMode === 'perspective' && (
+              {(viewMode === 'perspective' || viewMode === 'orthographic') && (
                 <label
                   className="hidden sm:flex items-center gap-1 px-1.5 text-[10px] font-mono text-[#9aa7ba]"
                   title="Neigungswinkel (oder Mausrad / Shift+Ziehen)"

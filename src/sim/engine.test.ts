@@ -223,3 +223,35 @@ test('sewage system, underground/overhead power lines, substations, car dealersh
   const farTile = world.tiles[tileIndex(Math.min(GRID_W - 2, nuke.x + 18), nuke.y)];
   assert.ok(farTile.radiation > 0, 'Meltdown hazard zone should extend at least 18 tiles');
 });
+
+test('single-width roads, cemeteries, hearses, helicopters, bus lines, rural farms, and 0.5x speed', () => {
+  const world = generateCity(4242);
+
+  // Verify no 2x2 road blobs exist
+  let blobs = 0;
+  for (let y = 1; y < GRID_H - 2; y++) {
+    for (let x = 1; x < GRID_W - 2; x++) {
+      if (
+        world.tiles[tileIndex(x, y)].type === 'road' &&
+        world.tiles[tileIndex(x + 1, y)].type === 'road' &&
+        world.tiles[tileIndex(x, y + 1)].type === 'road' &&
+        world.tiles[tileIndex(x + 1, y + 1)].type === 'road'
+      ) {
+        blobs++;
+      }
+    }
+  }
+  assert.equal(blobs, 0, 'Should have zero 2x2 road blobs');
+
+  assert.ok(world.buildings.some((b) => b.type === 'cemetery'), 'Should generate cemeteries');
+  assert.ok(world.buildings.some((b) => b.type === 'animal_farm'), 'Should generate rural animal farms');
+  assert.ok(world.tiles.some((t) => t.type === 'crop_field'), 'Should generate rural crop fields');
+  assert.ok(world.busLines.length >= 3, 'Should generate bus lines with stops');
+  assert.ok(world.helicopters.length >= 1, 'Should spawn rescue helicopters');
+  assert.ok(world.vehicles.some((v) => v.kind === 'hearse'), 'Should spawn hearses');
+  assert.ok(world.vehicles.some((v) => v.kind === 'bus' && v.driverCitizenId !== null), 'Buses should have real citizen drivers');
+
+  world.speedMultiplier = 0.5;
+  stepWorld(world, 0.05);
+  assert.ok(Number.isFinite(world.timeOfDay));
+});

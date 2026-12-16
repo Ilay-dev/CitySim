@@ -24,6 +24,7 @@ import {
 } from 'lucide-react';
 import {
   CityEventType,
+  CityLaws,
   CityStats,
   EventEntry,
   GRID_H,
@@ -286,6 +287,12 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 sub={`${stats.sewagePlantCount} Klärw. · ${stats.carDealershipCount} Autoh.`}
               />
               <MetricTile
+                label="Nahrung & Friedhöfe"
+                value={`${stats.foodSupplyPct}%`}
+                valueClass={stats.foodSupplyPct >= 75 ? 'text-[#34d399]' : 'text-[#fbbf24]'}
+                sub={`${stats.cemeteryCount} Friedh. · ${stats.gravesCount} Gräber`}
+              />
+              <MetricTile
                 label="Ø Miete & Lärm"
                 value={`${stats.avgRent.toLocaleString('de-DE')} €`}
                 sub={`Lärm ${stats.avgNoise} dB · ${stats.buildingCount} Geb.`}
@@ -442,7 +449,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
               </button>
             </section>
 
-            {/* Policy Sliders */}
+            {/* Policy Sliders & City Laws */}
             <section aria-label="Stadtpolitik und Live-Regler" className="space-y-3">
               <div className="flex items-center justify-between">
                 <h2 className="text-xs font-semibold text-[#cbd5e1]">God-Mode Gesetze</h2>
@@ -454,6 +461,59 @@ export const Sidebar: React.FC<SidebarProps> = ({
                   <RotateCcw className="w-3 h-3" />
                   <span>Standard</span>
                 </button>
+              </div>
+
+              {/* 7 Toggleable City Laws */}
+              <div className="space-y-1.5">
+                {(
+                  [
+                    { key: 'freeTransit', label: 'Kostenloser ÖPNV', desc: 'Mehr Bus- & U-Bahn-Fahrgäste, +Stimmung' },
+                    { key: 'greenEnergySubsidy', label: 'Ökostrom-Förderung', desc: '+25% Leistung für Solar & Windkraft' },
+                    { key: 'universalHealthcare', label: 'Kostenlose Medizin', desc: 'Bürger zahlen 0 € in Apotheken' },
+                    { key: 'carFreeCenter', label: 'Autofreie Innenstadt', desc: 'Mehr Fahrräder, weniger Lärm & Staus' },
+                    { key: 'nightCurfew', label: 'Nächtliche Ausgangssperre', desc: 'Bürger ab 21:30 zuhause, weniger Kriminalität' },
+                    { key: 'strictPolicing', label: 'Null-Toleranz-Polizei', desc: 'Schnellere Festnahmen & Razzien' },
+                    { key: 'festivalCulture', label: 'Kultur- & Festförderung', desc: 'Häufigere Stadtfeste & höhere Zufriedenheit' },
+                  ] as { key: keyof CityLaws; label: string; desc: string }[]
+                ).map((law) => {
+                  const active = Boolean(settings.laws?.[law.key]);
+                  return (
+                    <button
+                      key={law.key}
+                      type="button"
+                      onClick={() =>
+                        onChangeSetting('laws', {
+                          freeTransit: false,
+                          nightCurfew: false,
+                          greenEnergySubsidy: false,
+                          carFreeCenter: false,
+                          universalHealthcare: false,
+                          strictPolicing: false,
+                          festivalCulture: false,
+                          ...(settings.laws ?? {}),
+                          [law.key]: !active,
+                        })
+                      }
+                      className={`w-full flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-xl border text-left transition-colors ${
+                        active
+                          ? 'bg-[#1c2638] border-[#e0a230]/70 text-[#f8fafc]'
+                          : 'bg-[#0b0f16] border-[#1f2836] text-[#94a3b8] hover:border-[#324056]'
+                      }`}
+                    >
+                      <div className="min-w-0">
+                        <div className="text-[11.5px] font-medium truncate">{law.label}</div>
+                        <div className="text-[10px] text-[#7c8a9e] truncate">{law.desc}</div>
+                      </div>
+                      <span
+                        className={`px-2 py-0.5 rounded-md text-[10px] font-mono font-semibold shrink-0 ${
+                          active ? 'bg-[#e0a230] text-[#0c1016]' : 'bg-[#18202d] text-[#64748b]'
+                        }`}
+                      >
+                        {active ? 'AKTIV' : 'AUS'}
+                      </span>
+                    </button>
+                  );
+                })}
               </div>
 
               <SliderRow

@@ -4,6 +4,7 @@ import {
   Building,
   BuildingShape,
   BuildingTileType,
+  BusLine,
   Chronotype,
   Citizen,
   CitizenAppearance,
@@ -14,7 +15,9 @@ import {
   DistrictMeta,
   GRID_H,
   GRID_W,
+  GraveRecord,
   GridPoint,
+  HelicopterEntity,
   MayorProfile,
   PoliticalOrientation,
   RoofStyle,
@@ -488,6 +491,45 @@ export function generateCity(seedInput?: number): WorldState {
     paintRoadPoint(cx + 4, cy + dy, true);
   }
 
+  // Strictly enforce 1-tile-wide roads! Eliminate any 2x2 road blobs -> turn redundant tiles into parks/grass (for shops/trees)!
+  const pruneRoadBlobs = () => {
+    for (let pass = 0; pass < 12; pass++) {
+      let fixed = 0;
+      for (let y = 1; y < GRID_H - 2; y++) {
+        for (let x = 1; x < GRID_W - 2; x++) {
+          const a = tiles[tileIndex(x, y)];
+          const b = tiles[tileIndex(x + 1, y)];
+          const c = tiles[tileIndex(x, y + 1)];
+          const d = tiles[tileIndex(x + 1, y + 1)];
+          if (a.type === 'road' && b.type === 'road' && c.type === 'road' && d.type === 'road') {
+            const corners = [a, b, c, d];
+            let best = corners[0];
+            let minExt = 99;
+            for (const cr of corners) {
+              const deg =
+                (getT(cr.x + 1, cr.y)?.type === 'road' ? 1 : 0) +
+                (getT(cr.x - 1, cr.y)?.type === 'road' ? 1 : 0) +
+                (getT(cr.x, cr.y + 1)?.type === 'road' ? 1 : 0) +
+                (getT(cr.x, cr.y - 1)?.type === 'road' ? 1 : 0);
+              if (deg < minExt) {
+                minExt = deg;
+                best = cr;
+              }
+            }
+            best.type = rng() < 0.45 ? 'park' : 'grass';
+            best.name = best.type === 'park' ? 'Taschenpark' : 'Grünfläche';
+            best.hasBikeLane = false;
+            best.hasCrosswalk = false;
+            best.hasSignal = false;
+            fixed++;
+          }
+        }
+      }
+      if (fixed === 0) break;
+    }
+  };
+  pruneRoadBlobs();
+
   // 4. Plant Dense Urban Forests & Countryside Woods + Englischer Garten Park
   for (let y = 1; y < GRID_H - 1; y++) {
     for (let x = 1; x < GRID_W - 1; x++) {
@@ -513,6 +555,10 @@ export function generateCity(seedInput?: number): WorldState {
       } else if ((t.district === 'umland_west' || t.district === 'umland_ost') && fn > 0.66) {
         t.type = 'forest';
         t.name = 'Umland-Forst';
+      } else if ((t.district === 'umland_west' || t.district === 'umland_ost') && fn > 0.36 && fn <= 0.56) {
+        t.type = 'crop_field';
+        t.name = (x + y) % 2 === 0 ? 'Weizenfeld' : 'Gemüseacker';
+        t.landValue = 44;
       }
     }
   }
@@ -581,7 +627,11 @@ export function generateCity(seedInput?: number): WorldState {
                       ? 'substation_yard'
                       : type === 'sewage_plant' || type === 'pump_station'
                         ? 'sewage_basins'
-                        : type === 'prison'
+                        : type === 'cemetery'
+                          ? 'cemetery_chapel'
+                          : type === 'animal_farm'
+                            ? 'farm_barn'
+                            : type === 'prison'
                     ? 'prison_yard'
                     : type === 'casino'
                       ? 'casino_neon'
@@ -627,7 +677,11 @@ export function generateCity(seedInput?: number): WorldState {
                             ? '#64748b'
                             : type === 'sewage_plant' || type === 'pump_station'
                               ? '#0f766e'
-                              : type === 'coal_plant'
+                              : type === 'cemetery'
+                                ? '#4b5e4c'
+                                : type === 'animal_farm'
+                                  ? '#9a3412'
+                                  : type === 'coal_plant'
                           ? '#3b3f47'
                           : type === 'subway_station'
                             ? '#1d4ed8'
@@ -900,6 +954,13 @@ export function generateCity(seedInput?: number): WorldState {
   tryPlaceRectNear(cx + 14, cy + 8, 3, 2, 'car_dealership', 'Autohaus Bavaria', 20, true, { roofStyle: 'car_showroom', height: 1.9 });
   tryPlaceRectNear(cx - 16, cy - 12, 3, 2, 'car_dealership', 'Auto-Zentrum Nord', 22, true, { roofStyle: 'car_showroom', height: 1.9 });
   tryPlaceRectNear(indX - 8, indY + 5, 2, 2, 'car_dealership', 'E-Mobilität & Gebrauchtwagen', 22, true, { roofStyle: 'car_showroom', height: 1.8 });
+
+  // Peaceful Cemeteries (Friedhöfe) & Rural Animal Farms (Tierfarmen)
+  tryPlaceRectNear(cx - 24, cy + 16, 3, 2, 'cemetery', 'Waldfriedhof West', 24, true, { roofStyle: 'cemetery_chapel', height: 1.1 });
+  tryPlaceRectNear(cx + 26, cy - 12, 3, 2, 'cemetery', 'Nordfriedhof St. Michael', 24, true, { roofStyle: 'cemetery_chapel', height: 1.1 });
+  tryPlaceRectNear(18, Math.floor(GRID_H * 0.35), 2, 2, 'animal_farm', 'Bio-Milchhof West', 20, false, { roofStyle: 'farm_barn', height: 1.5 });
+  tryPlaceRectNear(GRID_W - 20, Math.floor(GRID_H * 0.65), 2, 2, 'animal_farm', 'Weidehof Ost', 20, false, { roofStyle: 'farm_barn', height: 1.5 });
+  tryPlaceRectNear(16, Math.floor(GRID_H * 0.7), 2, 2, 'animal_farm', 'Geflügel- & Schafhof', 20, false, { roofStyle: 'farm_barn', height: 1.4 });
   tryPlaceRectNear(
     Math.round(cx + Math.cos(parkAngle + 1.1) * 42),
     Math.round(cy + Math.sin(parkAngle + 1.1) * 32),
@@ -1033,6 +1094,7 @@ export function generateCity(seedInput?: number): WorldState {
   }
 
   // 6. Road Intersections, Pedestrian Crosswalks & District Substations
+  pruneRoadBlobs();
   const substationTiles: GridPoint[] = [];
   const tempWorldLike = { width: GRID_W, height: GRID_H, tiles } as WorldState;
   recalcRoadIntersections(tempWorldLike);
@@ -1170,6 +1232,7 @@ export function generateCity(seedInput?: number): WorldState {
       id: cId,
       name: `${pick(rng, FIRST_NAMES)} ${pick(rng, LAST_NAMES)}`,
       age,
+      birthdayDay: 1 + (i % 28),
       ageGroup,
       role,
       job,
@@ -1360,30 +1423,120 @@ export function generateCity(seedInput?: number): WorldState {
     owner.ownedVehicleId = v.id;
   }
 
-  // 10 Freight Trucks (LKW) supplying shops/cafes/markets from factories/farms!
+  // 9B. Structured Bus Lines & Bus Stops + Real Citizen Drivers for Trucks, Buses, Taxis, Utility & Hearses!
+  const urbanRoadPool = roadTiles.filter((r) => r.district !== 'umland_west' && r.district !== 'umland_ost');
+  const ruralRoadPool = roadTiles.filter((r) => r.district === 'umland_west' || r.district === 'umland_ost' || r.district === 'flughafen_areal');
+  const pickStops = (pool: Tile[], count: number, strideOffset: number): GridPoint[] => {
+    const out: GridPoint[] = [];
+    if (pool.length === 0) return out;
+    const step = Math.max(1, Math.floor(pool.length / count));
+    for (let i = 0; i < count; i++) {
+      const rt = pool[(strideOffset + i * step) % pool.length];
+      rt.hasBusStop = true;
+      out.push({ x: rt.x, y: rt.y });
+    }
+    return out;
+  };
+  const busLines: BusLine[] = [
+    { id: 'bus-line-1', name: 'Stadtbus 52 · Altstadt-Ring', color: '#2563eb', stopTiles: pickStops(urbanRoadPool, 7, 3), isRural: false },
+    { id: 'bus-line-2', name: 'Stadtbus 58 · Nord–Süd', color: '#0891b2', stopTiles: pickStops(urbanRoadPool, 7, 19), isRural: false },
+    { id: 'bus-line-3', name: 'Regionalbus 210 · Umland & Flughafen', color: '#059669', stopTiles: pickStops(ruralRoadPool.length >= 4 ? ruralRoadPool : roadTiles, 6, 5), isRural: true },
+  ];
+
+  // Assign real citizen drivers for commercial & municipal vehicles
+  let driverCursor = Math.min(48, adults.length);
+  const assignWorkerDriver = (jobLabel: string, salary: number): Citizen | null => {
+    if (driverCursor >= adults.length) return null;
+    const c = adults[driverCursor++];
+    c.job = jobLabel;
+    c.monthlySalary = salary;
+    return c;
+  };
+
+  // 10 Freight Trucks (LKW) with real LKW-Fahrer!
   for (let i = 0; i < 10 && roadTiles.length > 0; i++) {
     const rt = roadTiles[Math.floor(rng() * roadTiles.length)];
-    spawnVehicle('truck', { x: rt.x, y: rt.y }, null, { state: 'driving' });
+    const drv = assignWorkerDriver('LKW-Fahrer/in', 2950);
+    const v = spawnVehicle('truck', { x: rt.x, y: rt.y }, drv?.id ?? null, { state: 'driving' });
+    if (drv) {
+      v.driverCitizenId = drv.id;
+      v.destinationLabel = 'Liefertour (LKW)';
+      drv.inVehicleId = v.id;
+    }
   }
 
-  // 8 Buses (6 Urban Rush-Hour Buses + 2 Infrequent Rural Buses serving Umland!)
+  // 8 Buses with real Busfahrer & assigned BusLine!
   for (let i = 0; i < 8 && roadTiles.length > 0; i++) {
-    const isRuralBus = i >= 6;
-    const pool = isRuralBus
-      ? roadTiles.filter((r) => r.district === 'umland_west' || r.district === 'umland_ost' || r.district === 'flughafen_areal')
-      : roadTiles.filter((r) => r.district !== 'umland_west' && r.district !== 'umland_ost');
-    const rt = (pool.length > 0 ? pool : roadTiles)[Math.floor(rng() * (pool.length > 0 ? pool.length : roadTiles.length))];
-    spawnVehicle('bus', { x: rt.x, y: rt.y }, null, {
-      color: isRuralBus ? '#257054' : '#1d5fa7',
-      isRuralBus,
+    const line = busLines[i < 3 ? 0 : i < 6 ? 1 : 2];
+    const startStop = line.stopTiles[i % Math.max(1, line.stopTiles.length)] ?? roadTiles[0];
+    const drv = assignWorkerDriver('Busfahrer/in', 3100);
+    const v = spawnVehicle('bus', { x: startStop.x, y: startStop.y }, drv?.id ?? null, {
+      color: line.color,
+      isRuralBus: line.isRural,
     });
+    v.busLineId = line.id;
+    v.destinationLabel = line.name;
+    if (drv) {
+      v.driverCitizenId = drv.id;
+      drv.inVehicleId = v.id;
+    }
   }
 
-  // 10 Commercial Vans & Taxis + 4 Active Police Patrol Cars!
+  // 10 Commercial Vans & Taxis with real Taxifahrer / Lieferfahrer!
   for (let i = 0; i < 10 && roadTiles.length > 0; i++) {
     const rt = roadTiles[Math.floor(rng() * roadTiles.length)];
-    spawnVehicle(i % 2 === 0 ? 'taxi' : 'van', { x: rt.x, y: rt.y }, null);
+    const isTaxi = i % 2 === 0;
+    const drv = assignWorkerDriver(isTaxi ? 'Taxifahrer/in' : 'Paket- & Kurierfahrer/in', isTaxi ? 2750 : 2650);
+    const v = spawnVehicle(isTaxi ? 'taxi' : 'van', { x: rt.x, y: rt.y }, drv?.id ?? null);
+    if (drv) {
+      v.driverCitizenId = drv.id;
+      v.destinationLabel = isTaxi ? 'Taxidienst' : 'Kurierfahrt';
+      drv.inVehicleId = v.id;
+    }
   }
+
+  // 2 Stadtwerke Utility Trucks with real Stadtwerke-Techniker!
+  for (let i = 0; i < 2 && roadTiles.length > 0; i++) {
+    const rt = roadTiles[Math.floor(rng() * roadTiles.length)];
+    const drv = assignWorkerDriver('Stadtwerke-Techniker/in', 3550);
+    const v = spawnVehicle('utility_truck', { x: rt.x, y: rt.y }, drv?.id ?? null, { state: 'parked' });
+    if (drv) {
+      v.driverCitizenId = drv.id;
+      v.destinationLabel = 'Stadtwerke Bereitschaft';
+    }
+  }
+
+  // 2 Hearses (Leichenwagen) stationed at Cemeteries!
+  const cemeteries = buildings.filter((b) => b.type === 'cemetery');
+  for (let i = 0; i < Math.max(1, cemeteries.length); i++) {
+    const cem = cemeteries[i];
+    const rt = cem
+      ? findNearestRoad({ width: GRID_W, height: GRID_H, tiles } as WorldState, { x: cem.x, y: cem.y }, 6) ?? roadTiles[0]
+      : roadTiles[0];
+    if (rt) {
+      const drv = assignWorkerDriver('Bestatter/in', 3200);
+      const v = spawnVehicle('hearse', { x: rt.x, y: rt.y }, drv?.id ?? null, { color: '#18181b', state: 'parked' });
+      if (drv) v.driverCitizenId = drv.id;
+      v.destinationLabel = cem ? cem.name : 'Friedhof';
+    }
+  }
+
+  // 2 Rescue Helicopters (Rettungshelikopter / ADAC Christoph) stationed at Hospitals!
+  const hospitals = buildings.filter((b) => b.type === 'hospital');
+  const helicopters: HelicopterEntity[] = hospitals.slice(0, 2).map((h, idx) => ({
+    id: `heli-${nextId++}`,
+    x: (h.x + h.w * 0.5) * TILE_SIZE,
+    y: (h.y + h.h * 0.5) * TILE_SIZE,
+    altitude: 0,
+    angle: idx * Math.PI,
+    rotorPhase: 0,
+    homeTile: { x: h.x, y: h.y },
+    targetTile: null,
+    assignedIncidentId: null,
+    phase: 'idle',
+    timer: 0,
+  }));
+  const graves: GraveRecord[] = [];
   const policeStations = buildings.filter((b) => b.type === 'police_station');
   for (let i = 0; i < 4; i++) {
     const ps = policeStations[i % Math.max(1, policeStations.length)];
@@ -1432,6 +1585,9 @@ export function generateCity(seedInput?: number): WorldState {
     districts,
     substationTiles,
     subwayLines,
+    busLines,
+    helicopters,
+    graves,
     airportTile,
     airplanes,
     citizens,
@@ -1498,6 +1654,15 @@ export function generateCity(seedInput?: number): WorldState {
       talkativeness: 60,
       disasterRate: 35,
       emergencyBudget: 100,
+      laws: {
+        freeTransit: false,
+        nightCurfew: false,
+        greenEnergySubsidy: false,
+        carFreeCenter: false,
+        universalHealthcare: false,
+        strictPolicing: false,
+        festivalCulture: false,
+      },
     },
     elapsedRealSeconds: 0,
     economyTimer: 0,
@@ -1691,6 +1856,14 @@ export function nameForTile(type: TileType, rng: () => number, seq: number): str
       return `Pumpwerk ${(seq % 10) + 1}`;
     case 'car_dealership':
       return `Autohaus ${(seq % 8) + 1}`;
+    case 'cemetery':
+      return `Friedhof ${(seq % 4) + 1}`;
+    case 'bus_stop':
+      return `Bushaltestelle ${(seq % 20) + 1}`;
+    case 'crop_field':
+      return 'Ackerfeld';
+    case 'animal_farm':
+      return `Tierfarm ${(seq % 6) + 1}`;
     case 'wind_turbine':
       return `Windkraftanlage ${(seq % 16) + 1}`;
     case 'factory':
@@ -1721,10 +1894,19 @@ export function recalcRoadIntersections(world: WorldState): void {
       const w = x > 0 && isDrivableTile(tiles[y * width + (x - 1)]);
       const e = x < width - 1 && isDrivableTile(tiles[y * width + (x + 1)]);
       const deg = (n ? 1 : 0) + (s ? 1 : 0) + (w ? 1 : 0) + (e ? 1 : 0);
-      const isRural = t.district === 'umland_west' || t.district === 'umland_ost';
-      t.hasSignal = deg >= 3 && !t.isRoundabout && !isRural;
-      // Paint zebra crosswalks at urban intersections and busy plazas!
-      t.hasCrosswalk = !isRural && (t.hasSignal || (deg === 2 && (x + y) % 7 === 0));
+      const isRural =
+        t.district === 'umland_west' ||
+        t.district === 'umland_ost' ||
+        t.district === 'flughafen_areal' ||
+        t.district === 'stadtwald';
+      const adjSignal =
+        (y > 0 && tiles[(y - 1) * width + x].hasSignal) ||
+        (x > 0 && tiles[y * width + (x - 1)].hasSignal);
+      t.hasSignal = deg >= 3 && !t.isRoundabout && !isRural && !adjSignal;
+      // Paint zebra crosswalks at urban intersections only (never spam every tile!)
+      t.hasCrosswalk = !isRural && (t.hasSignal || (deg === 2 && (x + y) % 11 === 0));
+      // Urban streetlamps every 3rd road tile (rural countryside stays naturally dark at night!)
+      t.hasStreetLamp = !isRural && (x + y) % 3 === 0;
       if (t.hasSignal) t.hasParkedCar = false;
     }
   }

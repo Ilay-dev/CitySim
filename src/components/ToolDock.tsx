@@ -4,6 +4,7 @@ import {
   Bike,
   Biohazard,
   Building2,
+  Bus,
   Cable,
   Car,
   Coffee,
@@ -14,6 +15,7 @@ import {
   Dumbbell,
   Factory,
   Flame,
+  Flower2,
   Footprints,
   Gauge,
   Gavel,
@@ -33,11 +35,13 @@ import {
   Stethoscope,
   Store,
   Sun,
+  Tractor,
   TrafficCone,
   TrainFront,
   TreePine,
   Trees,
   Waves,
+  Wheat,
   Wind,
   Zap,
   ZapOff,
@@ -132,6 +136,27 @@ const CITY_TOOLS: ToolDef[] = [
     icon: <Car className="w-4 h-4" />,
     accent: 'build',
   },
+  {
+    id: 'bus_stop',
+    label: 'Bushalt',
+    hint: 'Bushaltestelle auf einer Straße platzieren',
+    icon: <Bus className="w-4 h-4" />,
+    accent: 'build',
+  },
+  {
+    id: 'crop_field',
+    label: 'Ackerfeld',
+    hint: 'Ländliches Weizen- & Gemüsefeld für Nahrungsversorgung',
+    icon: <Wheat className="w-4 h-4" />,
+    accent: 'build',
+  },
+  {
+    id: 'animal_farm',
+    label: 'Tierfarm',
+    hint: 'Bauernhof mit Weide & Tieren (2×2) für Nahrung',
+    icon: <Tractor className="w-4 h-4" />,
+    accent: 'build',
+  },
 ];
 
 const SERVICE_TOOLS: ToolDef[] = [
@@ -214,6 +239,13 @@ const SERVICE_TOOLS: ToolDef[] = [
     icon: <Store className="w-4 h-4" />,
     accent: 'build',
     mergeable: true,
+  },
+  {
+    id: 'cemetery',
+    label: 'Friedhof',
+    hint: 'Friedhof (3×2) — für Beerdigungen, Leichenwagen & Grabbesuche',
+    icon: <Flower2 className="w-4 h-4" />,
+    accent: 'build',
   },
 ];
 

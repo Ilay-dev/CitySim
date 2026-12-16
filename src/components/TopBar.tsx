@@ -71,10 +71,11 @@ const WEATHERS: { id: WeatherType; icon: React.ReactNode }[] = [
   { id: 'fog', icon: <CloudFog className="w-3.5 h-3.5 text-[#94a3b8]" /> },
 ];
 
-const SPEEDS: SpeedMultiplier[] = [0, 1, 5, 15, 30];
+const SPEEDS: SpeedMultiplier[] = [0, 0.5, 1, 5, 30];
 
 function speedTitle(s: SpeedMultiplier): string {
   if (s === 0) return 'Pause (Leertaste)';
+  if (s === 0.5) return '0.5x — Zeitlupe';
   if (s === 1) return '1x — Echtzeit-Takt';
   return `${s}x Geschwindigkeit`;
 }

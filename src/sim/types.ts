@@ -33,6 +33,10 @@ export type TileType =
   | 'sewage_plant'
   | 'pump_station'
   | 'car_dealership'
+  | 'cemetery'
+  | 'bus_stop'
+  | 'crop_field'
+  | 'animal_farm'
   | 'factory'
   | 'landmark'
   | 'hospital'
@@ -67,6 +71,8 @@ export type BuildingTileType =
   | 'sewage_plant'
   | 'pump_station'
   | 'car_dealership'
+  | 'cemetery'
+  | 'animal_farm'
   | 'factory'
   | 'landmark'
   | 'hospital'
@@ -119,7 +125,8 @@ export type RoofStyle =
   | 'farm_barn'
   | 'car_showroom'
   | 'substation_yard'
-  | 'sewage_basins';
+  | 'sewage_basins'
+  | 'cemetery_chapel';
 
 export type BuildingTier = 'standard' | 'luxus' | 'verfallen';
 
@@ -174,6 +181,10 @@ export type ToolMode =
   | 'sewage_plant'
   | 'pump_station'
   | 'car_dealership'
+  | 'cemetery'
+  | 'bus_stop'
+  | 'crop_field'
+  | 'animal_farm'
   | 'signal'
   | 'fire'
   | 'cut_power'
@@ -183,7 +194,7 @@ export type ToolMode =
   | 'money_rain'
   | 'rumor';
 
-export type SpeedMultiplier = 0 | 1 | 5 | 15 | 30;
+export type SpeedMultiplier = 0 | 0.5 | 1 | 5 | 30;
 
 export type RumorType =
   | 'park_party'
@@ -222,6 +233,9 @@ export type CitizenActivity =
   | 'leisure'
   | 'shopping'
   | 'car_dealership'
+  | 'cemetery_visit'
+  | 'funeral'
+  | 'bus_wait'
   | 'gym'
   | 'casino'
   | 'doctor'
@@ -342,6 +356,8 @@ export interface Tile {
   signalTimer: number;
   hasCrosswalk: boolean;
   hasBikeLane: boolean;
+  hasBusStop?: boolean;
+  hasStreetLamp?: boolean;
   constructionTimer: number; // >0 = road or building Baustelle blocking traffic/sidewalk
   radiation: number; // 0..100 after nuclear meltdown
   hasParkedCar: boolean;
@@ -392,6 +408,7 @@ export interface Citizen {
   id: string;
   name: string;
   age: number;
+  birthdayDay?: number;
   ageGroup: AgeGroup;
   role: CitizenRole;
   job: string;
@@ -480,7 +497,8 @@ export type VehicleKind =
   | 'police_car'
   | 'fire_truck'
   | 'utility_truck'
-  | 'ambulance';
+  | 'ambulance'
+  | 'hearse';
 
 export interface Vehicle {
   id: string;
@@ -504,8 +522,43 @@ export interface Vehicle {
   driverCitizenId: string | null;
   passengerIds: string[];
   isRuralBus?: boolean;
+  busLineId?: string | null;
   cargoTargetBuildingId?: string | null;
   stuckTimer: number;
+}
+
+export interface BusLine {
+  id: string;
+  name: string;
+  color: string;
+  stopTiles: GridPoint[];
+  isRural: boolean;
+}
+
+export interface HelicopterEntity {
+  id: string;
+  x: number;
+  y: number;
+  altitude: number; // 0..1
+  angle: number;
+  rotorPhase: number;
+  homeTile: GridPoint;
+  targetTile: GridPoint | null;
+  assignedIncidentId: string | null;
+  phase: 'idle' | 'flying_to' | 'hovering' | 'returning';
+  timer: number;
+}
+
+export interface GraveRecord {
+  id: string;
+  citizenName: string;
+  ageAtDeath: number;
+  cause: string;
+  dayOfDeath: number;
+  cemeteryBuildingId: string;
+  tileX: number;
+  tileY: number;
+  mournerIds: string[];
 }
 
 export interface SubwayLine {
@@ -538,7 +591,8 @@ export type IncidentType =
   | 'raid'
   | 'klimakleber'
   | 'flood'
-  | 'meltdown';
+  | 'meltdown'
+  | 'death';
 
 export interface Incident {
   id: string;
@@ -676,12 +730,23 @@ export interface HistoryPoint {
   sickCount: number;
 }
 
+export interface CityLaws {
+  freeTransit: boolean;
+  nightCurfew: boolean;
+  greenEnergySubsidy: boolean;
+  carFreeCenter: boolean;
+  universalHealthcare: boolean;
+  strictPolicing: boolean;
+  festivalCulture: boolean;
+}
+
 export interface SimulationSettings {
   taxRate: number; // 0..35
   speedLimit: number; // 20..100 km/h
   talkativeness: number; // 0..100
   disasterRate: number; // 0..100
   emergencyBudget: number; // 50..150 %
+  laws?: CityLaws;
 }
 
 export interface SelectionTarget {
@@ -737,6 +802,9 @@ export interface WorldState {
   districts: DistrictMeta[];
   substationTiles: GridPoint[];
   subwayLines: SubwayLine[];
+  busLines: BusLine[];
+  helicopters: HelicopterEntity[];
+  graves: GraveRecord[];
   airportTile: GridPoint | null;
   airplanes: AirplaneEntity[];
   citizens: Citizen[];
@@ -816,6 +884,9 @@ export interface CityStats {
   unservicedSewageTiles: number;
   sewagePlantCount: number;
   carDealershipCount: number;
+  cemeteryCount: number;
+  gravesCount: number;
+  foodSupplyPct: number;
   activeVehicles: number;
   drivingVehicles: number;
   activeIncidents: number;
@@ -858,7 +929,7 @@ export interface InspectorSnapshot {
   healthStatus?: { label: string; color: string };
   citizenBadges?: { label: string; tone: 'neutral' | 'good' | 'warn' | 'danger' }[];
   bars?: { label: string; value: number; color: string }[];
-  schedule?: { range: string; label: string; active: boolean }[];
+  schedule?: { range: string; label: string; active: boolean; dynamicNote?: string }[];
   peopleLinks?: InspectorPersonLink[];
   rows: { label: string; value: string; accent?: string }[];
 }

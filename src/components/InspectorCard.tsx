@@ -279,27 +279,34 @@ export const InspectorCard: React.FC<InspectorCardProps> = ({
         <div className="pt-2 border-t border-[#202938] space-y-1.5">
           <div className="flex items-center gap-1.5 text-[11px] font-semibold text-[#cbd5e1]">
             <Clock className="w-3.5 h-3.5 text-[#8e9bad]" />
-            <span>Tagesablauf</span>
+            <span>Dynamischer Tagesablauf</span>
           </div>
           <ul className="space-y-1 text-[11px]" data-testid="citizen-schedule">
             {snapshot.schedule.map((entry) => (
               <li
                 key={`${entry.range}-${entry.label}`}
-                className={`flex items-center justify-between gap-2 px-2.5 py-1 rounded-lg ${
+                className={`flex flex-col gap-0.5 px-2.5 py-1 rounded-lg ${
                   entry.active
                     ? 'bg-[#20293a] text-[#f5c451] font-medium'
                     : 'text-[#8391a6]'
                 }`}
               >
-                <span className="truncate flex items-center gap-1.5">
-                  {entry.active && (
-                    <span className="w-1.5 h-1.5 rounded-full bg-[#e0a230] shrink-0" aria-hidden="true" />
-                  )}
-                  <span className="truncate">{entry.label}</span>
-                </span>
-                <span className="font-mono tabular-nums text-[10.5px] shrink-0 opacity-85">
-                  {entry.range}
-                </span>
+                <div className="flex items-center justify-between gap-2">
+                  <span className="truncate flex items-center gap-1.5">
+                    {entry.active && (
+                      <span className="w-1.5 h-1.5 rounded-full bg-[#e0a230] shrink-0" aria-hidden="true" />
+                    )}
+                    <span className="truncate">{entry.label}</span>
+                  </span>
+                  <span className="font-mono tabular-nums text-[10.5px] shrink-0 opacity-85">
+                    {entry.range}
+                  </span>
+                </div>
+                {entry.dynamicNote && (
+                  <span className="text-[10px] text-[#38bdf8] font-medium">
+                    ↳ {entry.dynamicNote}
+                  </span>
+                )}
               </li>
             ))}
           </ul>
@@ -311,7 +318,13 @@ export const InspectorCard: React.FC<InspectorCardProps> = ({
         <div className="pt-2 border-t border-[#202938] space-y-1.5">
           <div className="flex items-center gap-1.5 text-[11px] font-semibold text-[#cbd5e1]">
             <Users className="w-3.5 h-3.5 text-[#8e9bad]" />
-            <span>{snapshot.kind === 'tile' ? 'Personen im Gebäude' : 'Soziales Umfeld'}</span>
+            <span>
+              {snapshot.kind === 'tile'
+                ? 'Personen im Gebäude'
+                : snapshot.kind === 'vehicle'
+                  ? 'Fahrer/in'
+                  : 'Soziales Umfeld'}
+            </span>
           </div>
           <div className="space-y-1" data-testid="citizen-people-links">
             {snapshot.peopleLinks.map((person) => (

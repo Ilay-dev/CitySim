@@ -412,8 +412,8 @@ export function recalculatePowerGrid(world: WorldState): void {
       let cap = 210;
       if (t.type === 'coal_plant') cap = 295;
       else if (t.type === 'nuclear_plant') cap = 510;
-      else if (t.type === 'solar_park') cap = Math.round(145 * solarMult);
-      else if (t.type === 'wind_turbine') cap = world.weather === 'storm' || world.weather === 'rain' ? 132 : 98;
+      else if (t.type === 'solar_park') cap = Math.round(145 * solarMult * (world.settings.laws?.greenEnergySubsidy ? 1.25 : 1));
+      else if (t.type === 'wind_turbine') cap = Math.round((world.weather === 'storm' || world.weather === 'rain' ? 132 : 98) * (world.settings.laws?.greenEnergySubsidy ? 1.25 : 1));
 
       totalCapacity += cap;
       dist[i] = 0;
@@ -1248,7 +1248,58 @@ export function killCitizen(world: WorldState, c: Citizen, reason: string): void
     if (oIdx !== -1) b.occupantIds.splice(oIdx, 1);
   }
 
-  pushEvent(world, `${c.name} (${c.age}) ${reason}.`, 'alert', Math.floor(c.x / TILE_SIZE), Math.floor(c.y / TILE_SIZE));
+  // Dispatch Hearse (Leichenwagen) + Create Grave at Cemetery + Gather Family/Friends for Funeral!
+  const deathTx = Math.floor(c.x / TILE_SIZE);
+  const deathTy = Math.floor(c.y / TILE_SIZE);
+  const cemetery = world.buildings.find((b) => b.type === 'cemetery');
+  const mournerIds = [c.partnerId, ...c.childIds, ...c.parentIds, ...c.friendIds].filter((id): id is string => Boolean(id));
+  if (cemetery) {
+    world.graves.push({
+      id: `grave-${world.nextId++}`,
+      citizenName: c.name,
+      ageAtDeath: c.age,
+      cause: reason,
+      dayOfDeath: world.day,
+      cemeteryBuildingId: cemetery.id,
+      tileX: cemetery.x,
+      tileY: cemetery.y,
+      mournerIds,
+    });
+    const hearse = world.vehicles.find((v) => v.kind === 'hearse' && v.state === 'parked');
+    const roadNearDeath = findNearestRoad(world, { x: deathTx, y: deathTy }, 6);
+    if (hearse && roadNearDeath) {
+      const rp = findRoadPath(
+        world,
+        { x: Math.floor(hearse.x / TILE_SIZE), y: Math.floor(hearse.y / TILE_SIZE) },
+        roadNearDeath,
+        { maxSteps: 1800 }
+      );
+      if (rp.length >= 2) {
+        hearse.path = rp;
+        hearse.pathIndex = 0;
+        hearse.state = 'driving';
+        hearse.destinationTile = roadNearDeath;
+        hearse.destinationLabel = `Überführung: ${c.name} → ${cemetery.name}`;
+      }
+    }
+    for (const mId of mournerIds.slice(0, 6)) {
+      const mourner = world.citizens.find((m) => m.id === mId && !m.inVehicleId && m.prisonTimer <= 0);
+      if (mourner) {
+        routeCitizenToDestination(
+          world,
+          mourner,
+          cemetery.cells[0],
+          cemetery.name,
+          'funeral',
+          'Auf Beerdigung',
+          `Nimmt Abschied von ${c.name} auf dem ${cemetery.name}.`,
+          'heart'
+        );
+      }
+    }
+  }
+
+  pushEvent(world, `${c.name} (${c.age}) ${reason}. Leichenwagen & Beerdigung eingeleitet.`, 'alert', deathTx, deathTy);
   pushHeadline(world, `Trauer in der Stadt: ${c.name} ${reason}.`);
 }
 
@@ -2176,20 +2227,32 @@ export function updateTraffic(world: WorldState, dt: number): void {
     const dy = tyWorld - v.y;
     const dist = Math.hypot(dx, dy);
 
-    if (dist < 4) {
+    // Prevent cars from ever orbiting/spinning in place around a waypoint!
+    if (dist < 11) {
       v.pathIndex++;
       continue;
     }
 
-    const desiredAngle = Math.atan2(dy, dx);
-    // Offset slightly to right-hand driving lane
-    const laneOffset = 5.5;
-    const targetX = txWorld - Math.sin(desiredAngle) * laneOffset;
-    const targetY = tyWorld + Math.cos(desiredAngle) * laneOffset;
+    // Compute stable segment heading so right-hand lane offset never causes circular spinning
+    const prevPt = v.pathIndex > 0 ? v.path[v.pathIndex - 1] : null;
+    const segAngle = prevPt
+      ? Math.atan2((nextPt.y - prevPt.y) * TILE_SIZE, (nextPt.x - prevPt.x) * TILE_SIZE)
+      : Math.atan2(dy, dx);
+    const laneOffset = 4.5;
+    const targetX = txWorld - Math.sin(segAngle) * laneOffset;
+    const targetY = tyWorld + Math.cos(segAngle) * laneOffset;
     const ldx = targetX - v.x;
     const ldy = targetY - v.y;
-    const lDist = Math.hypot(ldx, ldy) || 1;
-    v.angle = Math.atan2(ldy, ldx);
+    const lDist = Math.hypot(ldx, ldy);
+    if (lDist < 6) {
+      v.pathIndex++;
+      continue;
+    }
+    const desiredHeading = Math.atan2(ldy, ldx);
+    let aDiff = desiredHeading - v.angle;
+    while (aDiff > Math.PI) aDiff -= Math.PI * 2;
+    while (aDiff < -Math.PI) aDiff += Math.PI * 2;
+    v.angle += aDiff * Math.min(1, dt * 12);
 
     // Respect traffic lights (unless emergency siren!)
     if (!isEmergency && nextTile && nextTile.hasSignal && nextTile.powered && dist < TILE_SIZE * 0.72) {
@@ -2430,6 +2493,12 @@ function enRouteShortActivity(activity: Citizen['activity'], fallback: string): 
       return 'Auf dem Weg zum Einkaufen';
     case 'car_dealership':
       return 'Auf dem Weg zum Autohaus';
+    case 'cemetery_visit':
+      return 'Auf dem Weg zum Friedhof';
+    case 'funeral':
+      return 'Auf dem Weg zur Beerdigung';
+    case 'bus_wait':
+      return 'Auf dem Weg zur Bushaltestelle';
     case 'gym':
       return 'Auf dem Weg ins Gym';
     case 'casino':
@@ -2956,6 +3025,37 @@ export function updateCitizens(world: WorldState, dt: number): void {
       continue;
     }
 
+    // Dynamic Epidemic Caution: cautious citizens avoid crowds during flu outbreaks, while careless ones still go out!
+    const fluWaveActive = world.activeCityEvent?.type === 'flu_outbreak' || world.citizens.filter((x) => x.illness !== 'none').length >= 16;
+    if (fluWaveActive && c.traits.caution >= 48 && !c.homeless && Math.random() < 0.6) {
+      routeCitizenToDestination(world, c, c.homeTile, 'Zuhause', 'home', 'Bleibt vorsichtig zuhause', 'Grippewelle! Ich meide lieber Menschenmengen.', 'biohazard');
+      continue;
+    }
+
+    // Night Curfew Law (Nächtliche Ausgangssperre)
+    if (world.settings.laws?.nightCurfew && (world.timeOfDay >= 21.5 || world.timeOfDay < 6.0) && !c.homeless) {
+      routeCitizenToDestination(world, c, c.homeTile, 'Zuhause', 'sleep', 'Zuhause (Ausgangssperre)', 'Nächtliche Ausgangssperre – ab nach Hause.', 'moon');
+      continue;
+    }
+
+    // Periodic Cemetery Grave Visit by family & close friends!
+    if (world.graves.length > 0 && Math.random() < 0.06) {
+      const lovedGrave = world.graves.find((g) => g.mournerIds.includes(c.id));
+      if (lovedGrave) {
+        routeCitizenToDestination(
+          world,
+          c,
+          { x: lovedGrave.tileX, y: lovedGrave.tileY },
+          'Friedhof',
+          'cemetery_visit',
+          'Besucht Grab',
+          `Besucht das Grab von ${lovedGrave.citizenName} auf dem Friedhof.`,
+          'heart'
+        );
+        continue;
+      }
+    }
+
     // Leisure / Weekend / Errand choices: Car Dealership, Casino, Gym, Shopping, Café, Socializing, Park!
     const roll = Math.random();
     if (c.ageGroup === 'adult' && !c.ownedVehicleId && dealerships.length > 0 && c.money >= 2600 && roll < 0.14) {
@@ -3261,8 +3361,23 @@ export function stepWorld(world: WorldState, rawDt: number): void {
     world.day++;
   }
 
-  // Daily rollover: Seasons, Elections every 10 days, Payroll every 5 days, 1% Nuclear Meltdown check, Couple Pregnancy & Newspaper!
+  // Daily rollover: Seasons, Birthdays, Elections every 10 days, Payroll every 5 days, 1% Nuclear Meltdown check, Couple Pregnancy & Newspaper!
   if (world.day > prevDay) {
+    const dayOfMonth = ((world.day - 1) % 28) + 1;
+    let bdayCount = 0;
+    for (const c of world.citizens) {
+      if (c.birthdayDay === dayOfMonth) {
+        c.age++;
+        c.happiness = Math.min(100, c.happiness + 14);
+        c.thought = `Alles Gute zum ${c.age}. Geburtstag!`;
+        c.thoughtIcon = 'sparkles';
+        spawnParticle(world, 'confetti', c.x, c.y - 10, (Math.random() - 0.5) * 30, -28, 4, 1.3, '#f59e0b');
+        if (bdayCount < 2) {
+          pushEvent(world, `Geburtstag: ${c.name} wird heute ${c.age} Jahre alt!`, 'positive', Math.floor(c.x / TILE_SIZE), Math.floor(c.y / TILE_SIZE));
+          bdayCount++;
+        }
+      }
+    }
     const seasons: SeasonType[] = ['spring', 'summer', 'autumn', 'winter'];
     const newSeason = seasons[Math.floor(((world.day - 1) / 10) % 4)];
     if (newSeason !== world.season) {
@@ -3384,6 +3499,7 @@ export function stepWorld(world: WorldState, rawDt: number): void {
 
   updateIncidentsAndEmergency(world, stepDt);
   updateTraffic(world, stepDt);
+  updateHelicopters(world, stepDt);
   updateCitizens(world, stepDt);
   updateParticles(world, realDt);
 
@@ -3391,6 +3507,88 @@ export function stepWorld(world: WorldState, rawDt: number): void {
   if (world.historyTimer >= 4.0) {
     world.historyTimer = 0;
     recordHistoryPoint(world);
+  }
+}
+
+/** Rescue Helicopters (ADAC / Christoph) flying directly to medical emergencies & accidents! */
+function updateHelicopters(world: WorldState, dt: number): void {
+  for (const h of world.helicopters) {
+    if (h.phase === 'idle') {
+      h.altitude = Math.max(0, h.altitude - dt * 0.6);
+      const urgent = world.incidents.find(
+        (inc) =>
+          !inc.resolved &&
+          (inc.type === 'medical' || inc.type === 'accident' || inc.type === 'meltdown') &&
+          !world.helicopters.some((other) => other.assignedIncidentId === inc.id)
+      );
+      if (urgent) {
+        h.assignedIncidentId = urgent.id;
+        h.targetTile = { x: urgent.tileX, y: urgent.tileY };
+        h.phase = 'flying_to';
+        h.timer = 0;
+        pushEvent(world, 'Rettungshelikopter (Christoph) hebt zum Notfalleinsatz ab!', 'info', urgent.tileX, urgent.tileY);
+      }
+      continue;
+    }
+
+    h.rotorPhase += dt * 28;
+
+    if (h.phase === 'flying_to' && h.targetTile) {
+      h.altitude = Math.min(1, h.altitude + dt * 0.7);
+      const tx = (h.targetTile.x + 0.5) * TILE_SIZE;
+      const ty = (h.targetTile.y + 0.5) * TILE_SIZE;
+      const dx = tx - h.x;
+      const dy = ty - h.y;
+      const d = Math.hypot(dx, dy);
+      if (d < 16) {
+        h.phase = 'hovering';
+        h.timer = 5.5;
+      } else {
+        h.angle = Math.atan2(dy, dx);
+        const spd = 195;
+        h.x += (dx / d) * spd * dt;
+        h.y += (dy / d) * spd * dt;
+      }
+    } else if (h.phase === 'hovering') {
+      h.altitude = Math.max(0.28, h.altitude - dt * 0.4);
+      h.timer -= dt;
+      if (h.timer <= 0) {
+        if (h.assignedIncidentId) {
+          const inc = world.incidents.find((x) => x.id === h.assignedIncidentId);
+          if (inc && !inc.resolved) {
+            inc.resolved = true;
+            if (inc.patientCitizenId) {
+              const pat = world.citizens.find((c) => c.id === inc.patientCitizenId);
+              if (pat) {
+                pat.illness = 'none';
+                pat.illnessSeverity = 0;
+                pat.happiness = Math.min(100, pat.happiness + 15);
+                pat.thought = 'Vom Rettungshelikopter gerettet!';
+              }
+            }
+          }
+        }
+        h.assignedIncidentId = null;
+        h.phase = 'returning';
+      }
+    } else if (h.phase === 'returning') {
+      h.altitude = Math.min(1, h.altitude + dt * 0.6);
+      const hx = (h.homeTile.x + 0.5) * TILE_SIZE;
+      const hy = (h.homeTile.y + 0.5) * TILE_SIZE;
+      const dx = hx - h.x;
+      const dy = hy - h.y;
+      const d = Math.hypot(dx, dy);
+      if (d < 14) {
+        h.x = hx;
+        h.y = hy;
+        h.phase = 'idle';
+      } else {
+        h.angle = Math.atan2(dy, dx);
+        const spd = 185;
+        h.x += (dx / d) * spd * dt;
+        h.y += (dy / d) * spd * dt;
+      }
+    }
   }
 }
 
@@ -3734,6 +3932,83 @@ export function applyGodTool(
     pushSound(world, 'water');
     return { acted: true };
   }
+  if (tool === 'bus_stop') {
+    if (tile.type !== 'road') return { acted: false };
+    tile.hasBusStop = !tile.hasBusStop;
+    if (tile.hasBusStop && world.busLines.length > 0) {
+      world.busLines[0].stopTiles.push({ x: tx, y: ty });
+    }
+    world.terrainDirty = true;
+    pushSound(world, 'build');
+    return { acted: true };
+  }
+  if (tool === 'crop_field') {
+    if (tile.type === 'river') return { acted: false };
+    if (tile.buildingId) removeBuildingAtTile(world, tx, ty);
+    tile.type = 'crop_field';
+    tile.name = 'Weizenfeld';
+    world.terrainDirty = true;
+    pushSound(world, 'build');
+    return { acted: true };
+  }
+  if (tool === 'cemetery' || tool === 'animal_farm') {
+    const fw = tool === 'cemetery' ? 3 : 2;
+    const fh = 2;
+    const cells: GridPoint[] = [];
+    for (let dy = 0; dy < fh; dy++) {
+      for (let dx = 0; dx < fw; dx++) {
+        const ct = getTile(world, tx + dx, ty + dy);
+        if (!ct || ct.type === 'river') return { acted: false };
+        cells.push({ x: tx + dx, y: ty + dy });
+      }
+    }
+    for (const c of cells) {
+      const ct = world.tiles[tileIndex(c.x, c.y)];
+      if (ct.buildingId) removeBuildingAtTile(world, c.x, c.y);
+      ct.type = tool;
+    }
+    const bId = `b-${world.nextId++}`;
+    const bName = nameForTile(tool, rng, world.nextId);
+    const b: Building = {
+      id: bId,
+      type: tool,
+      district: tile.district,
+      name: bName,
+      x: tx,
+      y: ty,
+      w: fw,
+      h: fh,
+      cells,
+      courtyardCells: [],
+      shape: 'rect',
+      roofStyle: tool === 'cemetery' ? 'cemetery_chapel' : 'farm_barn',
+      roofColor: tool === 'cemetery' ? '#4b5e4c' : '#9a3412',
+      facadeColor: '#d6d3d1',
+      height: tool === 'cemetery' ? 1.1 : 1.5,
+      tier: 'standard',
+      landValue: tool === 'cemetery' ? 58 : 48,
+      rent: 0,
+      condition: 98,
+      powered: true,
+      sewageConnected: true,
+      fire: 0,
+      ownerCitizenId: null,
+      stock: 100,
+      parkingCapacity: 0,
+      parkedCount: 0,
+      constructionProgress: 1,
+      occupantIds: [],
+    };
+    for (const c of cells) {
+      const ct = world.tiles[tileIndex(c.x, c.y)];
+      ct.buildingId = bId;
+      ct.name = bName;
+    }
+    world.buildings.push(b);
+    world.terrainDirty = true;
+    pushSound(world, 'build');
+    return { acted: true };
+  }
   if (tool === 'park' || tool === 'forest' || tool === 'power') {
     if (tile.type === 'river') return { acted: false };
     if (tile.buildingId) removeBuildingAtTile(world, tx, ty);
@@ -3890,13 +4165,15 @@ export function computeCityStats(world: WorldState): CityStats {
     if (c.rumor) activeRumors++;
   }
 
-  let rentSum = 0, lvSum = 0, bCount = 0, hospitalCount = 0, policeCount = 0, subwayStations = 0, sewagePlantCount = 0, carDealershipCount = 0;
+  let rentSum = 0, lvSum = 0, bCount = 0, hospitalCount = 0, policeCount = 0, subwayStations = 0, sewagePlantCount = 0, carDealershipCount = 0, cemeteryCount = 0, farmFoodSources = 0;
   for (const b of world.buildings) {
     if (b.type === 'hospital') hospitalCount++;
     if (b.type === 'police_station') policeCount++;
     if (b.type === 'subway_station') subwayStations++;
     if (b.type === 'sewage_plant') sewagePlantCount++;
     if (b.type === 'car_dealership') carDealershipCount++;
+    if (b.type === 'cemetery') cemeteryCount++;
+    if (b.type === 'farm' || b.type === 'animal_farm') farmFoodSources += 24;
     if (b.type === 'residential' || b.type === 'office' || b.type === 'cafe' || b.type === 'shop' || b.type === 'hotel' || b.type === 'market') {
       rentSum += b.rent;
       lvSum += b.landValue;
@@ -3946,6 +4223,9 @@ export function computeCityStats(world: WorldState): CityStats {
     unservicedSewageTiles: world.unservicedSewageTiles,
     sewagePlantCount,
     carDealershipCount,
+    cemeteryCount,
+    gravesCount: world.graves.length,
+    foodSupplyPct: Math.min(100, Math.round(((farmFoodSources + world.tiles.filter((t) => t.type === 'crop_field').length * 0.4) / Math.max(40, pop * 0.7)) * 100)),
     activeVehicles: world.vehicles.length,
     drivingVehicles: world.vehicles.filter((v) => v.state !== 'parked').length,
     activeIncidents: activeIncidents.length,
@@ -3990,8 +4270,9 @@ const VEHICLE_KIND_DE: Record<VehicleKind, string> = {
   bicycle: 'Fahrrad',
   police_car: 'Polizei-Streifenwagen',
   fire_truck: 'Feuerwehr-Löschzug',
-  utility_truck: 'Netz-Entstörfahrzeug',
+  utility_truck: 'Stadtwerke-Fahrzeug',
   ambulance: 'Rettungswagen (RTW)',
+  hearse: 'Leichenwagen (Bestattung)',
 };
 
 const POL_DE: Record<PoliticalOrientation, string> = {
@@ -4057,11 +4338,24 @@ export function getInspectorSnapshot(
       });
     }
 
-    const schedule = c.schedule.map((slot) => ({
-      range: `${Math.floor(slot.startHour).toString().padStart(2, '0')}–${Math.floor(slot.endHour).toString().padStart(2, '0')}`,
-      label: slot.label,
-      active: world.timeOfDay >= slot.startHour && world.timeOfDay < slot.endHour,
-    }));
+    const fluActive = world.activeCityEvent?.type === 'flu_outbreak' || world.citizens.filter((x) => x.illness !== 'none').length >= 16;
+    const isWet = world.weather === 'rain' || world.weather === 'storm' || world.weather === 'snow';
+    const schedule = c.schedule.map((slot) => {
+      let dynamicNote: string | undefined;
+      if (slot.kind === 'leisure_park' && isWet) {
+        dynamicNote = 'Wetter: Zuhause/Café statt Park';
+      } else if (fluActive && (slot.kind === 'leisure_cafe' || slot.kind === 'leisure_park' || slot.kind === 'errand')) {
+        dynamicNote = c.traits.caution >= 48 ? 'Grippewelle: Meidet Kontakte' : 'Grippewelle: Egal, geht raus';
+      } else if (world.settings.laws?.nightCurfew && slot.startHour >= 21) {
+        dynamicNote = 'Gesetz: Ausgangssperre aktiv';
+      }
+      return {
+        range: `${Math.floor(slot.startHour).toString().padStart(2, '0')}–${Math.floor(slot.endHour).toString().padStart(2, '0')}`,
+        label: slot.label,
+        active: world.timeOfDay >= slot.startHour && world.timeOfDay < slot.endHour,
+        dynamicNote,
+      };
+    });
 
     return {
       kind: 'citizen',
@@ -4094,17 +4388,28 @@ export function getInspectorSnapshot(
   if (target.kind === 'vehicle') {
     const v = world.vehicles.find((x) => x.id === target.id);
     if (!v) return null;
+    const driver = v.driverCitizenId ? world.citizens.find((c) => c.id === v.driverCitizenId) : null;
+    const busLine = v.busLineId ? world.busLines.find((bl) => bl.id === v.busLineId) : null;
+    const peopleLinks: InspectorPersonLink[] = [];
+    if (driver) {
+      peopleLinks.push({ id: driver.id, name: driver.name, relation: `Fahrer/in (${driver.job})` });
+    }
+    const rows: InspectorSnapshot['rows'] = [
+      { label: 'Tempo', value: `${Math.round(v.speed * 0.72)} km/h` },
+      { label: 'Status', value: v.state === 'parked' ? 'Geparkt' : v.state === 'working' ? 'Im Einsatz' : v.state === 'crashed' ? 'Unfall' : 'In Fahrt' },
+      { label: 'Ziel', value: v.destinationLabel },
+    ];
+    if (busLine) {
+      rows.unshift({ label: 'Buslinie', value: `${busLine.name} (${busLine.stopTiles.length} Haltestellen)`, accent: busLine.color });
+    }
     return {
       kind: 'vehicle',
       id: v.id,
       title: VEHICLE_KIND_DE[v.kind] ?? v.kind,
-      subtitle: v.sirenOn ? 'Sondereinsatz mit Blaulicht' : v.destinationLabel,
+      subtitle: v.sirenOn ? 'Sondereinsatz mit Blaulicht' : busLine ? busLine.name : v.destinationLabel,
       followable: true,
-      rows: [
-        { label: 'Tempo', value: `${Math.round(v.speed * 0.72)} km/h` },
-        { label: 'Status', value: v.state === 'parked' ? 'Geparkt' : v.state === 'working' ? 'Im Einsatz' : v.state === 'crashed' ? 'Unfall' : 'In Fahrt' },
-        { label: 'Ziel', value: v.destinationLabel },
-      ],
+      peopleLinks: peopleLinks.length > 0 ? peopleLinks : undefined,
+      rows,
     };
   }
 
