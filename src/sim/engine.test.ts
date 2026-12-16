@@ -196,3 +196,30 @@ test('screenToWorld inverts camera rotation accurately and computePerspectiveShi
   const sR = computePerspectiveShift(rightB, flatCam, true);
   assert.ok(sL.dx < 0 && sR.dx > 0, 'Left/right buildings extrude outward from camera center');
 });
+
+test('sewage system, underground/overhead power lines, substations, car dealerships, large nuclear plant & expanded meltdown zone', () => {
+  const world = generateCity(4242);
+  recalculatePowerGrid(world);
+
+  // Sewage system
+  assert.ok(world.buildings.some((b) => b.type === 'sewage_plant'), 'Should generate sewage treatment plants');
+  assert.ok(world.sewageCapacity > 0, 'Should compute positive sewage capacity');
+  assert.ok(world.sewageEdges.length > 50, 'Should build sewage pipe network');
+
+  // Overhead rural vs underground urban power lines & substations
+  assert.ok(world.buildings.some((b) => b.type === 'substation'), 'Should generate dedicated substations');
+  assert.ok(world.powerEdges.some((e) => e.lineKind === 'underground'), 'Should have underground urban power lines');
+  assert.ok(world.powerEdges.some((e) => e.lineKind === 'overhead'), 'Should have overhead rural power lines');
+
+  // Car dealerships
+  assert.ok(world.buildings.some((b) => b.type === 'car_dealership'), 'Should generate car dealerships');
+
+  // Large nuclear power plant & expanded meltdown hazard zone
+  const nuke = world.buildings.find((b) => b.type === 'nuclear_plant');
+  assert.ok(nuke && nuke.w >= 4 && nuke.h >= 4, 'Nuclear power plant should be a large multi-tile complex');
+
+  const epicenter = world.tiles[tileIndex(nuke.x, nuke.y)];
+  triggerNuclearMeltdown(world, epicenter);
+  const farTile = world.tiles[tileIndex(Math.min(GRID_W - 2, nuke.x + 18), nuke.y)];
+  assert.ok(farTile.radiation > 0, 'Meltdown hazard zone should extend at least 18 tiles');
+});

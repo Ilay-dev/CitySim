@@ -54,7 +54,7 @@ const OVERLAYS: { id: OverlayMode; label: string; title: string; icon: React.Rea
   { id: 'normal', label: 'Karte', title: 'Standard-Kartenansicht', icon: <Map className="w-3.5 h-3.5" /> },
   { id: 'traffic', label: 'Verkehr', title: 'Verkehrsfluss, Staus & Radwege', icon: <Car className="w-3.5 h-3.5" /> },
   { id: 'land_value', label: 'Mieten', title: 'Mieten, Bodenwert & Verfall', icon: <TrendingUp className="w-3.5 h-3.5" /> },
-  { id: 'power', label: 'Strom', title: 'Stromnetz, Kraftwerke & Umspannwerke', icon: <Zap className="w-3.5 h-3.5" /> },
+  { id: 'power', label: 'Strom/Abwasser', title: 'Stromnetz (Erdkabel & Freileitungen), Umspannwerke & Abwassersystem', icon: <Zap className="w-3.5 h-3.5" /> },
   { id: 'transit', label: 'ÖPNV', title: 'U-Bahn-Netz (Innenstadt), Busse & Flughafen', icon: <TrainFront className="w-3.5 h-3.5" /> },
   { id: 'health', label: 'Medizin', title: 'Krankheiten, Kliniken, Ärzte & Apotheken', icon: <Activity className="w-3.5 h-3.5" /> },
   { id: 'crime', label: 'Polizei', title: 'Kriminalität, Razzien, Polizei & Gefängnis', icon: <Shield className="w-3.5 h-3.5" /> },

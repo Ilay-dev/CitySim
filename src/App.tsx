@@ -15,6 +15,7 @@ import {
   updateEconomy,
 } from './sim/simulation';
 import { renderWorld, screenToWorld } from './sim/renderer';
+import { CityThreeRenderer } from './sim/renderer3d';
 import { soundEngine } from './sim/sound';
 import {
   ACTIVITY_ZOOM_THRESHOLD,
@@ -37,6 +38,7 @@ import {
   SpeedMultiplier,
   TILE_SIZE,
   ToolMode,
+  ViewMode,
   WeatherType,
   WorldState,
 } from './sim/types';
@@ -86,11 +88,12 @@ const OVERLAY_LEGENDS: Record<
     ],
   },
   power: {
-    title: 'Stromnetz & Energiemix',
+    title: 'Stromnetz (Erdkabel & Freileitung) & Abwasser',
     items: [
-      { color: '#38bdf8', label: 'Versorgt / Hochspannung' },
-      { color: '#facc15', label: 'Hohe Last (>85%)' },
-      { color: '#ef4444', label: 'Blackout / Gekappt' },
+      { color: '#38bdf8', label: 'Erdkabel (Stadt)' },
+      { color: '#facc15', label: 'Freileitung (Land) / Umspannw.' },
+      { color: '#14b8a6', label: 'Abwasserkanal / Klärwerk' },
+      { color: '#ef4444', label: 'Blackout / Überlast' },
     ],
   },
   transit: {
@@ -153,9 +156,11 @@ const PAINTABLE_TOOLS = new Set<ToolMode>([
   'parking_garage',
   'subway_station',
   'power',
+  'power_line',
+  'sewage_pipe',
+  'pump_station',
   'solar_park',
   'coal_plant',
-  'nuclear_plant',
   'fire',
   'epidemic',
 ]);
@@ -200,6 +205,8 @@ function pickSelectionAt(world: WorldState, wx: number, wy: number, zoom: number
 export default function App() {
   const worldRef = useRef<WorldState>(createInitialWorld());
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const glCanvasRef = useRef<HTMLCanvasElement | null>(null);
+  const threeRef = useRef<CityThreeRenderer | null>(null);
   const stageRef = useRef<HTMLDivElement | null>(null);
 
   const cameraRef = useRef<CameraState>({
@@ -207,7 +214,7 @@ export default function App() {
     y: GRID_H * TILE_SIZE * 0.5,
     zoom: 0.72,
     rotation: 0,
-    tilt: 0.52,
+    tilt: 0.58,
   });
 
   const hoverWorldRef = useRef<{ x: number; y: number } | null>(null);
@@ -216,7 +223,7 @@ export default function App() {
   const toolRef = useRef<ToolMode>('inspect');
   const overlayRef = useRef<OverlayMode>('normal');
   const rumorRef = useRef<RumorType>('park_party');
-  const is3DRef = useRef<boolean>(true);
+  const viewModeRef = useRef<ViewMode>('perspective');
   const keysPressedRef = useRef<Set<string>>(new Set());
 
   const dragRef = useRef<{
@@ -245,7 +252,8 @@ export default function App() {
   const [overlay, setOverlay] = useState<OverlayMode>('normal');
   const [tool, setTool] = useState<ToolMode>('inspect');
   const [activeRumor, setActiveRumor] = useState<RumorType>('park_party');
-  const [is3D, setIs3D] = useState<boolean>(true);
+  const [viewMode, setViewMode] = useState<ViewMode>('perspective');
+  const [tiltDisplay, setTiltDisplay] = useState<number>(0.58);
   const [muted, setMuted] = useState<boolean>(false);
   const [sidebarOpen, setSidebarOpen] = useState<boolean>(true);
   const [cinemaMode, setCinemaMode] = useState<boolean>(false);
@@ -272,6 +280,7 @@ export default function App() {
     setLastPolicyNote(w.politics.lastPolicyNote);
     setInspector(getInspectorSnapshot(w, selectedRef.current));
     setZoomDisplay(cameraRef.current.zoom);
+    setTiltDisplay(cameraRef.current.tilt);
     const deg = Math.round(((cameraRef.current.rotation * 180) / Math.PI) % 360);
     setRotationDeg(deg);
   }, []);
@@ -294,8 +303,9 @@ export default function App() {
         zoom = Math.max(0.62, Math.min(0.88, Math.min(fitW, fitH) * 2.55));
       }
     }
-    cameraRef.current = { x: centerX, y: centerY, zoom, rotation: 0, tilt: 0.52 };
+    cameraRef.current = { x: centerX, y: centerY, zoom, rotation: 0, tilt: 0.58 };
     setZoomDisplay(zoom);
+    setTiltDisplay(0.58);
     setRotationDeg(0);
     followingRef.current = false;
     setFollowing(false);
@@ -307,6 +317,9 @@ export default function App() {
     const rect = canvas.getBoundingClientRect();
     const sx = clientX - rect.left;
     const sy = clientY - rect.top;
+    if (viewModeRef.current === 'perspective' && threeRef.current) {
+      return threeRef.current.screenToWorld(sx, sy, rect.width, rect.height, cameraRef.current);
+    }
     return screenToWorld(sx, sy, rect.width, rect.height, cameraRef.current);
   }, []);
 
@@ -347,15 +360,38 @@ export default function App() {
     soundEngine.play('click');
   }, []);
 
-  const handleToggle3D = useCallback(() => {
-    is3DRef.current = !is3DRef.current;
-    setIs3D(is3DRef.current);
+  const handleSetViewMode = useCallback((mode: ViewMode) => {
+    viewModeRef.current = mode;
+    setViewMode(mode);
+    // Dispose Three.js immediately when leaving perspective mode -> ZERO 3D GPU overhead in 2D / Ortho!
+    if (mode !== 'perspective' && threeRef.current) {
+      threeRef.current.dispose();
+      threeRef.current = null;
+    }
+    worldRef.current.terrainDirty = true;
     soundEngine.play('click');
+  }, []);
+
+  const handleCycleViewMode = useCallback(() => {
+    const next: ViewMode =
+      viewModeRef.current === 'perspective'
+        ? 'orthographic'
+        : viewModeRef.current === 'orthographic'
+          ? '2d'
+          : 'perspective';
+    handleSetViewMode(next);
+  }, [handleSetViewMode]);
+
+  const handleChangeTilt = useCallback((val: number) => {
+    const clamped = Math.max(0.05, Math.min(1.0, val));
+    cameraRef.current.tilt = clamped;
+    setTiltDisplay(clamped);
   }, []);
 
   const handleResetRotation = useCallback(() => {
     cameraRef.current.rotation = 0;
-    cameraRef.current.tilt = 0.52;
+    cameraRef.current.tilt = 0.58;
+    setTiltDisplay(0.58);
     setRotationDeg(0);
     soundEngine.play('click');
   }, []);
@@ -540,6 +576,9 @@ export default function App() {
       if (ctx) {
         ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
       }
+      if (threeRef.current) {
+        threeRef.current.resize(canvasCssW, canvasCssH);
+      }
     };
 
     resizeCanvas();
@@ -560,7 +599,7 @@ export default function App() {
       } else if (k === 'm') {
         handleToggleMute();
       } else if (k === 'v') {
-        handleToggle3D();
+        handleCycleViewMode();
       } else if (k === 'c') {
         handleToggleCinema();
       } else if (k === 'z') {
@@ -690,19 +729,46 @@ export default function App() {
       cameraRef.current.x = Math.max(-320, Math.min(maxX, cameraRef.current.x));
       cameraRef.current.y = Math.max(-320, Math.min(maxY, cameraRef.current.y));
 
-      // 4. Render optimized True-3D Perspective Aerial Canvas Frame
+      // 4. Render Frame: True Three.js 3D in Perspective Mode, ZERO 3D (pure 2D Canvas) in Orthographic / 2D Modes!
       const ctx = canvas.getContext('2d');
-      if (ctx) {
-        renderWorld(ctx, world, {
-          camera: cameraRef.current,
-          is3D: is3DRef.current,
-          overlay: overlayRef.current,
-          selection: selectedRef.current,
-          activeTool: toolRef.current,
-          hoverWorldPos: hoverWorldRef.current,
-          viewportW: canvasCssW,
-          viewportH: canvasCssH,
-        });
+      if (viewModeRef.current === 'perspective') {
+        const glCanvas = glCanvasRef.current;
+        if (glCanvas && !threeRef.current) {
+          threeRef.current = new CityThreeRenderer(glCanvas);
+          threeRef.current.resize(canvasCssW, canvasCssH);
+        }
+        if (threeRef.current) {
+          threeRef.current.render(
+            world,
+            {
+              camera: cameraRef.current,
+              overlay: overlayRef.current,
+              selection: selectedRef.current,
+              activeTool: toolRef.current,
+              hoverWorldPos: hoverWorldRef.current,
+              viewportW: canvasCssW,
+              viewportH: canvasCssH,
+            },
+            ctx
+          );
+        }
+      } else {
+        if (threeRef.current) {
+          threeRef.current.dispose();
+          threeRef.current = null;
+        }
+        if (ctx) {
+          renderWorld(ctx, world, {
+            camera: cameraRef.current,
+            is3D: viewModeRef.current === 'orthographic',
+            overlay: overlayRef.current,
+            selection: selectedRef.current,
+            activeTool: toolRef.current,
+            hoverWorldPos: hoverWorldRef.current,
+            viewportW: canvasCssW,
+            viewportH: canvasCssH,
+          });
+        }
       }
 
       // 5. Throttled HUD sync (~4 Hz)
@@ -720,6 +786,10 @@ export default function App() {
     return () => {
       cancelAnimationFrame(rafId);
       ro.disconnect();
+      if (threeRef.current) {
+        threeRef.current.dispose();
+        threeRef.current = null;
+      }
       window.removeEventListener('keydown', onKeyDown);
       window.removeEventListener('keyup', onKeyUp);
       window.removeEventListener('blur', clearInputs);
@@ -728,9 +798,9 @@ export default function App() {
   }, [
     fitCameraToCity,
     handleCloseInspector,
+    handleCycleViewMode,
     handleSelectTool,
     handleSpeedChange,
-    handleToggle3D,
     handleToggleCinema,
     handleToggleMute,
     syncHudNow,
@@ -741,8 +811,8 @@ export default function App() {
     soundEngine.unlock();
     e.currentTarget.setPointerCapture(e.pointerId);
 
-    // Middle Mouse Button -> Orbit Rotation (X) & 3D Tilt (Y)!
-    if (e.button === 1) {
+    // Middle Mouse Button OR Shift+Right/Left Drag -> Orbit Rotation (X) & 3D Tilt (Y)!
+    if (e.button === 1 || (e.shiftKey && e.button === 0)) {
       e.preventDefault();
       dragRef.current = {
         active: true,
@@ -829,6 +899,7 @@ export default function App() {
       dragRef.current.lastY = e.clientY;
       cameraRef.current.rotation += dx * 0.0065;
       cameraRef.current.tilt = Math.max(0.05, Math.min(1.0, cameraRef.current.tilt + dy * 0.0045));
+      setTiltDisplay(cameraRef.current.tilt);
       const deg = Math.round(((cameraRef.current.rotation * 180) / Math.PI) % 360);
       setRotationDeg(deg);
       return;
@@ -901,6 +972,14 @@ export default function App() {
         className="relative flex-1 h-full overflow-hidden"
         aria-label="Interaktive Stadtkarte"
       >
+        {/* WebGL Three.js Canvas — ONLY mounted in true 3D Perspective mode (zero 3D overhead in Ortho/2D!) */}
+        {viewMode === 'perspective' && (
+          <canvas
+            ref={glCanvasRef}
+            data-testid="city-webgl-canvas"
+            className="pointer-events-none absolute inset-0 block w-full h-full"
+          />
+        )}
         <canvas
           ref={canvasRef}
           data-testid="city-canvas"
@@ -916,7 +995,7 @@ export default function App() {
           onPointerLeave={handlePointerLeave}
           onWheel={handleWheel}
           onContextMenu={(e) => e.preventDefault()}
-          className={`block w-full h-full touch-none ${
+          className={`relative z-[1] block w-full h-full touch-none ${
             tool === 'inspect' ? 'cursor-pointer' : 'cursor-crosshair'
           }`}
         />
@@ -992,30 +1071,64 @@ export default function App() {
               onSelectRumor={handleSelectRumor}
             />
 
-            {/* Bottom-Right Perspective, Rotation/Tilt & Deep-Zoom Pill */}
+            {/* Bottom-Right View Mode (3D Three.js / Ortho / 2D), Tilt & Deep-Zoom Pill */}
             <div
               data-testid="zoom-pill"
               className="pointer-events-auto absolute bottom-3 right-3 z-20 flex items-center gap-1 bg-[#11151d]/95 border border-[#263040] rounded-2xl p-1.5 shadow-2xl"
               role="group"
               aria-label="Ansicht und Zoom"
             >
-              <button
-                type="button"
-                onClick={(e) => {
-                  e.currentTarget.blur();
-                  handleToggle3D();
-                }}
-                aria-pressed={is3D}
-                title="3D/2D umschalten (V) · Mausrad gedrückt halten zum Neigen & Drehen"
-                className={`px-2 py-1.5 rounded-xl text-xs font-mono font-semibold flex items-center gap-1 transition-colors whitespace-nowrap ${
-                  is3D
-                    ? 'bg-[#e0a230] text-[#0c1016]'
-                    : 'bg-[#1a2230] text-[#9aa7ba] hover:text-[#f1f5f9]'
-                }`}
-              >
-                <Box className="w-3.5 h-3.5" />
-                <span>{is3D ? '3D' : '2D'}</span>
-              </button>
+              <div className="flex items-center gap-0.5 bg-[#0a0d13] p-0.5 rounded-xl border border-[#1f2735]">
+                {(
+                  [
+                    { id: 'perspective', label: '3D', title: 'Echtes 3D-Rendering (Three.js) mit Horizont & Neigung (V)' },
+                    { id: 'orthographic', label: 'Ortho', title: 'Orthografische 2D-Canvas-Ansicht (kein WebGL, für schwächere PCs)' },
+                    { id: '2d', label: '2D', title: 'Reine 2D-Draufsicht (kein 3D-Rendering, maximale Performance)' },
+                  ] as { id: ViewMode; label: string; title: string }[]
+                ).map((m) => {
+                  const active = viewMode === m.id;
+                  return (
+                    <button
+                      key={m.id}
+                      type="button"
+                      data-testid={`viewmode-${m.id}`}
+                      onClick={(e) => {
+                        e.currentTarget.blur();
+                        handleSetViewMode(m.id);
+                      }}
+                      aria-pressed={active}
+                      title={m.title}
+                      className={`px-2 py-1 rounded-lg text-[11px] font-mono font-semibold flex items-center gap-1 transition-colors whitespace-nowrap ${
+                        active
+                          ? 'bg-[#e0a230] text-[#0c1016]'
+                          : 'text-[#9aa7ba] hover:text-[#f1f5f9] hover:bg-[#1a2230]'
+                      }`}
+                    >
+                      {m.id === 'perspective' && <Box className="w-3 h-3" />}
+                      <span>{m.label}</span>
+                    </button>
+                  );
+                })}
+              </div>
+
+              {viewMode === 'perspective' && (
+                <label
+                  className="hidden sm:flex items-center gap-1 px-1.5 text-[10px] font-mono text-[#9aa7ba]"
+                  title="Neigungswinkel (oder Mausrad / Shift+Ziehen)"
+                >
+                  <span>Neig.</span>
+                  <input
+                    type="range"
+                    min={0.05}
+                    max={1}
+                    step={0.02}
+                    value={tiltDisplay}
+                    onChange={(e) => handleChangeTilt(Number(e.target.value))}
+                    className="w-12 accent-[#e0a230] cursor-pointer"
+                    aria-label="Kameraneigung"
+                  />
+                </label>
+              )}
 
               {Math.abs(rotationDeg) >= 2 && (
                 <button
@@ -1066,7 +1179,7 @@ export default function App() {
                   handleZoomBy(1.28);
                 }}
                 aria-label="Hineinzoomen"
-                title="Hineinzoomen (bis 6.4x für Nahansicht)"
+                title="Hineinzoomen (bis 14.0x für Nahansicht auf Straßen- & Fassadenhöhe)"
                 className="p-1.5 rounded-xl text-[#9aa7ba] hover:text-[#f1f5f9] hover:bg-[#1a2230] transition-colors"
               >
                 <Plus className="w-3.5 h-3.5" />

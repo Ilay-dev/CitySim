@@ -3,9 +3,11 @@ export const GRID_H = 108;
 export const TILE_SIZE = 32;
 
 export const MIN_ZOOM = 0.28;
-export const MAX_ZOOM = 6.4;
-// Top 10% zoom threshold for close-up NPC activity labels
-export const ACTIVITY_ZOOM_THRESHOLD = MIN_ZOOM + (MAX_ZOOM - MIN_ZOOM) * 0.88;
+export const MAX_ZOOM = 14.0;
+// Top zoom threshold for close-up NPC activity labels
+export const ACTIVITY_ZOOM_THRESHOLD = 4.2;
+
+export type ViewMode = 'perspective' | 'orthographic' | '2d';
 
 export type TileType =
   | 'grass'
@@ -27,6 +29,10 @@ export type TileType =
   | 'coal_plant'
   | 'nuclear_plant'
   | 'wind_turbine'
+  | 'substation'
+  | 'sewage_plant'
+  | 'pump_station'
+  | 'car_dealership'
   | 'factory'
   | 'landmark'
   | 'hospital'
@@ -57,6 +63,10 @@ export type BuildingTileType =
   | 'solar_park'
   | 'coal_plant'
   | 'nuclear_plant'
+  | 'substation'
+  | 'sewage_plant'
+  | 'pump_station'
+  | 'car_dealership'
   | 'factory'
   | 'landmark'
   | 'hospital'
@@ -106,7 +116,10 @@ export type RoofStyle =
   | 'prison_yard'
   | 'casino_neon'
   | 'airport_terminal'
-  | 'farm_barn';
+  | 'farm_barn'
+  | 'car_showroom'
+  | 'substation_yard'
+  | 'sewage_basins';
 
 export type BuildingTier = 'standard' | 'luxus' | 'verfallen';
 
@@ -155,6 +168,12 @@ export type ToolMode =
   | 'coal_plant'
   | 'nuclear_plant'
   | 'power_plant'
+  | 'power_line'
+  | 'substation'
+  | 'sewage_pipe'
+  | 'sewage_plant'
+  | 'pump_station'
+  | 'car_dealership'
   | 'signal'
   | 'fire'
   | 'cut_power'
@@ -202,6 +221,7 @@ export type CitizenActivity =
   | 'lunch'
   | 'leisure'
   | 'shopping'
+  | 'car_dealership'
   | 'gym'
   | 'casino'
   | 'doctor'
@@ -303,9 +323,15 @@ export interface Tile {
   tier: BuildingTier;
   powered: boolean;
   powerLineCut: boolean;
+  hasPowerLine: boolean;
+  powerLineType: 'none' | 'underground' | 'overhead';
   powerLoad: number;
   powerDistance: number;
   isSubstation: boolean;
+  hasSewagePipe: boolean;
+  sewageConnected: boolean;
+  sewageLoad: number; // 0..1.5
+  sewageOverflow: number; // 0..1
   waterFlood: number; // 0..1
   fire: number; // 0..100
   trafficDensity: number;
@@ -344,6 +370,7 @@ export interface Building {
   rent: number;
   condition: number;
   powered: boolean;
+  sewageConnected: boolean;
   fire: number;
   ownerCitizenId: string | null;
   stock: number; // 0..100 for shops/cafes/markets supplied by trucks
@@ -422,6 +449,8 @@ export interface Citizen {
   activity: CitizenActivity;
   activityLabel: string;
   shortActivity: string;
+  arrivalShortActivity?: string;
+  currentBuildingId?: string | null;
   thought: string;
   thoughtIcon: IconKey;
   rumor: RumorType | null;
@@ -594,6 +623,17 @@ export interface PowerEdge {
   load: number;
   energized: boolean;
   isTrunk: boolean;
+  lineKind: 'underground' | 'overhead';
+}
+
+export interface SewageEdge {
+  x1: number;
+  y1: number;
+  x2: number;
+  y2: number;
+  load: number;
+  connected: boolean;
+  isMain: boolean;
 }
 
 export interface EventEntry {
@@ -704,6 +744,7 @@ export interface WorldState {
   incidents: Incident[];
   particles: Particle[];
   powerEdges: PowerEdge[];
+  sewageEdges: SewageEdge[];
   events: EventEntry[];
   history: HistoryPoint[];
   politics: PoliticsState;
@@ -724,6 +765,10 @@ export interface WorldState {
   powerCapacityMW: number;
   powerUsagePct: number;
   blackoutTiles: number;
+  sewageDemand: number;
+  sewageCapacity: number;
+  sewageUsagePct: number;
+  unservicedSewageTiles: number;
   deathsCount: number;
   birthsCount: number;
   arrestsCount: number;
@@ -765,6 +810,12 @@ export interface CityStats {
   powerUsagePct: number;
   blackoutTiles: number;
   substationCount: number;
+  sewageDemand: number;
+  sewageCapacity: number;
+  sewageUsagePct: number;
+  unservicedSewageTiles: number;
+  sewagePlantCount: number;
+  carDealershipCount: number;
   activeVehicles: number;
   drivingVehicles: number;
   activeIncidents: number;

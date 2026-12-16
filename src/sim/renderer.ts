@@ -743,14 +743,53 @@ function draw3DBuilding(
     ctx.fillRect(cx - 5, cy - 1.8, 10, 3.6);
     ctx.fillRect(cx - 1.8, cy - 5, 3.6, 10);
   } else if (b.type === 'nuclear_plant') {
+    // Large Nuclear Plant: Twin Cooling Towers + Central Containment Dome
+    const r = Math.min(b.w, b.h) * TILE_SIZE * 0.2;
+    ctx.fillStyle = '#cbd5e1';
+    ctx.beginPath();
+    ctx.arc(cx - r * 1.15, cy - r * 0.65, r * 0.85, 0, Math.PI * 2);
+    ctx.arc(cx + r * 1.15, cy - r * 0.65, r * 0.85, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#1e293b';
+    ctx.beginPath();
+    ctx.arc(cx - r * 1.15, cy - r * 0.65, r * 0.52, 0, Math.PI * 2);
+    ctx.arc(cx + r * 1.15, cy - r * 0.65, r * 0.52, 0, Math.PI * 2);
+    ctx.fill();
     ctx.fillStyle = '#e2e8f0';
     ctx.beginPath();
-    ctx.arc(cx, cy, 14, 0, Math.PI * 2);
+    ctx.arc(cx, cy + r * 0.7, r * 0.95, 0, Math.PI * 2);
     ctx.fill();
     ctx.strokeStyle = '#facc15';
     ctx.lineWidth = 2.5;
     ctx.beginPath();
-    ctx.arc(cx, cy, 8, 0, Math.PI * 2);
+    ctx.arc(cx, cy + r * 0.7, r * 0.52, 0, Math.PI * 2);
+    ctx.stroke();
+  } else if (b.type === 'car_dealership') {
+    ctx.fillStyle = '#38bdf8';
+    ctx.fillRect(cx - 12, cy - 8, 12, 16);
+    const carCols = ['#ef4444', '#facc15', '#10b981'];
+    for (let k = 0; k < 3; k++) {
+      ctx.fillStyle = carCols[k];
+      ctx.fillRect(cx + 4, cy - 7 + k * 6, 8, 4);
+    }
+  } else if (b.type === 'substation') {
+    ctx.strokeStyle = '#facc15';
+    ctx.lineWidth = 2;
+    ctx.strokeRect(cx - 10, cy - 5, 20, 10);
+    ctx.fillStyle = '#facc15';
+    ctx.fillRect(cx - 6, cy - 1.5, 12, 3);
+  } else if (b.type === 'sewage_plant' || b.type === 'pump_station') {
+    ctx.fillStyle = '#0d9488';
+    ctx.beginPath();
+    if (b.type === 'sewage_plant') {
+      ctx.arc(cx - 11, cy, 9, 0, Math.PI * 2);
+      ctx.arc(cx + 11, cy, 9, 0, Math.PI * 2);
+    } else {
+      ctx.arc(cx, cy, 8, 0, Math.PI * 2);
+    }
+    ctx.fill();
+    ctx.strokeStyle = '#99f6e4';
+    ctx.lineWidth = 1.5;
     ctx.stroke();
   } else if (b.type === 'subway_station') {
     ctx.fillStyle = '#1d4ed8';
@@ -785,13 +824,69 @@ function draw3DBuilding(
     ctx.fill();
   }
 
-  // Highlight selected building tile
+  // Highlight selected building tile + Transparent Roof Interior Cutaway showing people inside & their activities!
   if (selection?.kind === 'tile') {
     const [sx, sy] = selection.id.split(',').map(Number);
     if (b.cells.some((c) => c.x === sx && c.y === sy)) {
+      const rx = b.x * TILE_SIZE + shift.dx;
+      const ry = b.y * TILE_SIZE + shift.dy;
+      const rw = b.w * TILE_SIZE;
+      const rh = b.h * TILE_SIZE;
+
+      // Translucent cutaway interior floor
+      ctx.fillStyle = 'rgba(254, 243, 199, 0.86)';
+      ctx.fillRect(rx + 2, ry + 2, rw - 4, rh - 4);
+      ctx.strokeStyle = 'rgba(146, 64, 14, 0.25)';
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.moveTo(rx + rw * 0.5, ry + 2);
+      ctx.lineTo(rx + rw * 0.5, ry + rh - 2);
+      ctx.moveTo(rx + 2, ry + rh * 0.5);
+      ctx.lineTo(rx + rw - 2, ry + rh * 0.5);
+      ctx.stroke();
+
+      // Draw every citizen currently inside this building + what they're doing!
+      const occupants = world.citizens.filter(
+        (c) =>
+          c.insideBuilding &&
+          (c.currentBuildingId === b.id ||
+            (Math.floor(c.x / TILE_SIZE) >= b.x &&
+              Math.floor(c.x / TILE_SIZE) < b.x + b.w &&
+              Math.floor(c.y / TILE_SIZE) >= b.y &&
+              Math.floor(c.y / TILE_SIZE) < b.y + b.h))
+      );
+      const cols = Math.max(1, Math.ceil(Math.sqrt(Math.max(1, occupants.length))));
+      const rows = Math.max(1, Math.ceil(occupants.length / cols));
+      for (let i = 0; i < Math.min(occupants.length, 12); i++) {
+        const oc = occupants[i];
+        const col = i % cols;
+        const row = Math.floor(i / cols);
+        const ox = rx + 6 + ((col + 0.5) / cols) * Math.max(8, rw - 12);
+        const oy = ry + 6 + ((row + 0.5) / rows) * Math.max(8, rh - 12);
+
+        ctx.fillStyle = oc.shirtColor;
+        ctx.beginPath();
+        ctx.arc(ox, oy, 3.2, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = oc.appearance.skinColor;
+        ctx.beginPath();
+        ctx.arc(ox, oy - 2.4, 2.0, 0, Math.PI * 2);
+        ctx.fill();
+
+        const label = `${oc.name.split(' ')[0]} · ${oc.shortActivity}`;
+        ctx.font = '600 3.6px "Plus Jakarta Sans", sans-serif';
+        const tw = ctx.measureText(label).width + 4;
+        ctx.fillStyle = 'rgba(15, 23, 42, 0.9)';
+        ctx.fillRect(ox - tw * 0.5, oy - 9.2, tw, 5.4);
+        ctx.fillStyle = '#fef3c7';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'alphabetic';
+        ctx.fillText(label, ox, oy - 5.2);
+      }
+
       ctx.strokeStyle = '#e0a230';
       ctx.lineWidth = 2.5;
-      ctx.strokeRect(b.x * TILE_SIZE + shift.dx, b.y * TILE_SIZE + shift.dy, b.w * TILE_SIZE, b.h * TILE_SIZE);
+      ctx.strokeRect(rx, ry, rw, rh);
     }
   }
 }
@@ -1066,14 +1161,37 @@ function drawSpecialOverlays(
   camera: CameraState
 ): void {
   if (overlay === 'power') {
+    // 1. Sewage Pipes (Abwasserkanäle — emerald/teal or orange if overloaded)
+    for (let i = 0; i < world.sewageEdges.length; i++) {
+      const s = world.sewageEdges[i];
+      ctx.strokeStyle = !s.connected ? '#ef4444' : s.load > 1.0 ? '#f97316' : s.isMain ? '#14b8a6' : 'rgba(20,184,166,0.45)';
+      ctx.lineWidth = s.isMain ? 2.4 : 1.0;
+      ctx.beginPath();
+      ctx.moveTo(s.x1 + 3, s.y1 + 3);
+      ctx.lineTo(s.x2 + 3, s.y2 + 3);
+      ctx.stroke();
+    }
+    // 2. Power Lines (Overhead rural = solid gold/amber, Underground urban = dashed cyan)
     for (let i = 0; i < world.powerEdges.length; i++) {
       const e = world.powerEdges[i];
-      ctx.strokeStyle = !e.energized ? '#ef4444' : e.load > 1.0 ? '#f97316' : e.isTrunk ? '#38bdf8' : 'rgba(56,189,248,0.45)';
-      ctx.lineWidth = e.isTrunk ? 2.6 : 1.1;
+      const isOverhead = e.lineKind === 'overhead';
+      ctx.save();
+      if (!isOverhead) ctx.setLineDash([4, 3]);
+      ctx.strokeStyle = !e.energized
+        ? '#ef4444'
+        : e.load > 1.0
+          ? '#f97316'
+          : isOverhead
+            ? '#facc15'
+            : e.isTrunk
+              ? '#38bdf8'
+              : 'rgba(56,189,248,0.55)';
+      ctx.lineWidth = isOverhead ? 2.4 : e.isTrunk ? 2.2 : 1.1;
       ctx.beginPath();
       ctx.moveTo(e.x1, e.y1);
       ctx.lineTo(e.x2, e.y2);
       ctx.stroke();
+      ctx.restore();
     }
   } else if (overlay === 'transit') {
     // Draw glowing Urban U-Bahn Lines + Animated Trains!

@@ -24,6 +24,7 @@ import {
   SEASON_LABELS_DE,
   SeasonType,
   SelectionTarget,
+  SewageEdge,
   SoundCue,
   TILE_SIZE,
   Tile,
@@ -187,9 +188,199 @@ function tilePowerConsumption(tile: Tile, weather: WeatherType): number {
   return base;
 }
 
+function isRuralDistrict(d: Tile['district']): boolean {
+  return d === 'umland_west' || d === 'umland_ost' || d === 'flughafen_areal' || d === 'stadtwald' || d === 'isarauen';
+}
+
+function tileSewageDemand(t: Tile): number {
+  switch (t.type) {
+    case 'residential':
+      return 3.4;
+    case 'office':
+    case 'hotel':
+      return 4.2;
+    case 'hospital':
+    case 'school':
+    case 'market':
+    case 'casino':
+    case 'gym':
+    case 'car_dealership':
+      return 4.5;
+    case 'factory':
+    case 'coal_plant':
+      return 6.2;
+    case 'cafe':
+    case 'shop':
+    case 'doctor':
+    case 'pharmacy':
+    case 'kindergarten':
+    case 'police_station':
+    case 'fire_station':
+    case 'prison':
+    case 'rehab':
+    case 'culture':
+    case 'farm':
+      return 2.6;
+    default:
+      return 0;
+  }
+}
+
 /**
- * Power Grid BFS supporting Mixed Energy (Power Plant, Solar Park, Coal Plant, Nuclear Plant, Wind Turbine)
- * with underground Hausanschluss drops for organic suburban & rural setbacks.
+ * Complete Sewage Network BFS (Klärwerke, Pumpwerke & Abwasserkanäle).
+ */
+export function recalculateSewageGrid(world: WorldState): void {
+  const tiles = world.tiles;
+  const dist = new Int16Array(tiles.length);
+  dist.fill(-1);
+  const parent = new Int32Array(tiles.length);
+  parent.fill(-1);
+
+  const queue: number[] = [];
+  let totalCapacity = 0;
+
+  for (let i = 0; i < tiles.length; i++) {
+    const t = tiles[i];
+    t.sewageConnected = false;
+    t.sewageLoad = 0;
+    t.sewageOverflow = 0;
+
+    if (t.type === 'sewage_plant' && t.fire < 50) {
+      totalCapacity += 280;
+      dist[i] = 0;
+      t.sewageConnected = true;
+      queue.push(i);
+    } else if (t.type === 'pump_station' && t.fire < 50) {
+      totalCapacity += 110;
+    }
+  }
+
+  let head = 0;
+  const dirs = [
+    [1, 0],
+    [-1, 0],
+    [0, 1],
+    [0, -1],
+  ];
+  while (head < queue.length) {
+    const currIdx = queue[head++];
+    const cx = currIdx % GRID_W;
+    const cy = (currIdx - cx) / GRID_W;
+    const nextDist = dist[currIdx] + 1;
+
+    for (let d = 0; d < 4; d++) {
+      const nx = cx + dirs[d][0];
+      const ny = cy + dirs[d][1];
+      if (!inBounds(nx, ny)) continue;
+      const nIdx = tileIndex(nx, ny);
+      if (dist[nIdx] !== -1) continue;
+      const nt = tiles[nIdx];
+      const conducts =
+        nt.hasSewagePipe ||
+        nt.type === 'road' ||
+        nt.type === 'bridge' ||
+        nt.type === 'plaza' ||
+        nt.type === 'sewage_plant' ||
+        nt.type === 'pump_station' ||
+        nt.buildingId !== null;
+      if (!conducts) continue;
+      dist[nIdx] = nextDist;
+      parent[nIdx] = currIdx;
+      nt.sewageConnected = true;
+      queue.push(nIdx);
+    }
+  }
+
+  // Local 2-tile lateral house connections to nearby sewer mains
+  if (totalCapacity > 0) {
+    for (let i = 0; i < tiles.length; i++) {
+      const t = tiles[i];
+      if (t.sewageConnected || tileSewageDemand(t) <= 0) continue;
+      let bestParent = -1;
+      let bestDist = 9999;
+      for (let dy = -2; dy <= 2; dy++) {
+        for (let dx = -2; dx <= 2; dx++) {
+          if (dx === 0 && dy === 0) continue;
+          const nx = t.x + dx;
+          const ny = t.y + dy;
+          if (!inBounds(nx, ny)) continue;
+          const nIdx = tileIndex(nx, ny);
+          if (dist[nIdx] >= 0 && dist[nIdx] + 2 < bestDist) {
+            bestDist = dist[nIdx] + 2;
+            bestParent = nIdx;
+          }
+        }
+      }
+      if (bestParent !== -1) {
+        t.sewageConnected = true;
+        dist[i] = bestDist;
+        parent[i] = bestParent;
+      }
+    }
+  }
+
+  let totalDemand = 0;
+  let unserviced = 0;
+  for (let i = 0; i < tiles.length; i++) {
+    const t = tiles[i];
+    const dem = tileSewageDemand(t);
+    totalDemand += dem;
+    if (dem > 0 && !t.sewageConnected) {
+      unserviced++;
+      t.sewageOverflow = 0.7;
+    }
+  }
+
+  const ratio = totalCapacity > 0 ? totalDemand / totalCapacity : 2.0;
+  const childCount = new Int32Array(tiles.length);
+  for (let i = queue.length - 1; i >= 0; i--) {
+    const idx = queue[i];
+    const pIdx = parent[idx];
+    if (pIdx !== -1) childCount[pIdx] += 1 + childCount[idx];
+  }
+
+  const edges: SewageEdge[] = [];
+  for (let i = 0; i < tiles.length; i++) {
+    const t = tiles[i];
+    if (t.sewageConnected) {
+      t.sewageLoad = Math.min(1.5, Math.max(0.12, ratio * (0.85 + Math.min(0.3, Math.max(0, dist[i]) * 0.005))));
+      if (ratio > 1.05 && tileSewageDemand(t) > 0) {
+        t.sewageOverflow = Math.min(1, (ratio - 1.0) * 1.4);
+      }
+    }
+    const pIdx = parent[i];
+    if (
+      pIdx !== -1 &&
+      (t.hasSewagePipe || t.type === 'road' || t.type === 'bridge' || t.type === 'sewage_plant' || t.type === 'pump_station')
+    ) {
+      const px = pIdx % GRID_W;
+      const py = (pIdx - px) / GRID_W;
+      edges.push({
+        x1: (px + 0.5) * TILE_SIZE,
+        y1: (py + 0.5) * TILE_SIZE,
+        x2: (t.x + 0.5) * TILE_SIZE,
+        y2: (t.y + 0.5) * TILE_SIZE,
+        load: t.sewageLoad,
+        connected: t.sewageConnected,
+        isMain: childCount[i] >= 16 || t.type === 'sewage_plant' || t.type === 'pump_station',
+      });
+    }
+  }
+
+  for (const b of world.buildings) {
+    b.sewageConnected = b.cells.some((c) => tiles[tileIndex(c.x, c.y)].sewageConnected);
+  }
+
+  world.sewageCapacity = Math.round(totalCapacity);
+  world.sewageDemand = Math.round(totalDemand);
+  world.sewageUsagePct = totalCapacity > 0 ? Math.min(150, Math.round((totalDemand / totalCapacity) * 100)) : 100;
+  world.unservicedSewageTiles = unserviced;
+  world.sewageEdges = edges;
+}
+
+/**
+ * Power Grid BFS supporting Mixed Energy (Power Plant, Solar Park, Coal Plant, Nuclear Plant, Wind Turbine, Substation)
+ * with underground urban cables and overhead rural high-voltage power lines.
  */
 export function recalculatePowerGrid(world: WorldState): void {
   const tiles = world.tiles;
@@ -272,7 +463,7 @@ export function recalculatePowerGrid(world: WorldState): void {
       if (dist[nIdx] !== -1) continue;
       const nt = tiles[nIdx];
       if (nt.powerLineCut) continue;
-      if (nt.type === 'grass' || nt.type === 'forest' || nt.type === 'river') continue;
+      if ((nt.type === 'grass' || nt.type === 'forest' || nt.type === 'river') && !nt.hasPowerLine) continue;
       if (isDiag) {
         const s1 = tiles[tileIndex(cx + dirs[d][0], cy)];
         const s2 = tiles[tileIndex(cx, cy + dirs[d][1])];
@@ -381,7 +572,8 @@ export function recalculatePowerGrid(world: WorldState): void {
     const pIdx = parent[i];
     if (
       pIdx !== -1 &&
-      (t.type === 'road' ||
+      (t.hasPowerLine ||
+        t.type === 'road' ||
         t.type === 'bridge' ||
         t.type === 'plaza' ||
         t.type === 'power_plant' ||
@@ -389,17 +581,27 @@ export function recalculatePowerGrid(world: WorldState): void {
         t.type === 'nuclear_plant' ||
         t.type === 'solar_park' ||
         t.type === 'wind_turbine' ||
+        t.type === 'substation' ||
         t.isSubstation)
     ) {
       const px = pIdx % GRID_W;
       const py = (pIdx - px) / GRID_W;
+      const pt = tiles[pIdx];
       const isTrunk =
         childCount[i] >= 18 ||
         t.isSubstation ||
+        t.type === 'substation' ||
         t.type === 'power_plant' ||
         t.type === 'coal_plant' ||
         t.type === 'nuclear_plant' ||
         t.type === 'bridge';
+      const lineKind: 'underground' | 'overhead' =
+        t.powerLineType === 'overhead' ||
+        pt.powerLineType === 'overhead' ||
+        isRuralDistrict(t.district) ||
+        isRuralDistrict(pt.district)
+          ? 'overhead'
+          : 'underground';
       edges.push({
         x1: (px + 0.5) * TILE_SIZE,
         y1: (py + 0.5) * TILE_SIZE,
@@ -408,6 +610,7 @@ export function recalculatePowerGrid(world: WorldState): void {
         load: t.powerLoad,
         energized: t.powered,
         isTrunk,
+        lineKind,
       });
     }
   }
@@ -429,6 +632,7 @@ export function recalculatePowerGrid(world: WorldState): void {
   world.powerUsagePct = totalCapacity > 0 ? Math.min(150, Math.round((totalCityDemand / totalCapacity) * 100)) : 100;
   world.blackoutTiles = blackoutCount;
   world.powerEdges = edges;
+  recalculateSewageGrid(world);
 }
 
 /**
@@ -873,33 +1077,37 @@ function autoBuildPoliticalEnergy(world: WorldState, type: 'solar_park' | 'coal_
  */
 export function triggerNuclearMeltdown(world: WorldState, plantTile: Tile): void {
   pushSound(world, 'meltdown');
-  world.evacuationTimer = 85;
+  world.evacuationTimer = 140;
   const cx = plantTile.x;
   const cy = plantTile.y;
 
-  for (let dy = -8; dy <= 8; dy++) {
-    for (let dx = -8; dx <= 8; dx++) {
+  // Massive Exclusion / Hazard Zone (24-tile radius!)
+  for (let dy = -24; dy <= 24; dy++) {
+    for (let dx = -24; dx <= 24; dx++) {
       const d = Math.hypot(dx, dy);
-      if (d > 8.2) continue;
+      if (d > 24.5) continue;
       const t = getTile(world, cx + dx, cy + dy);
       if (!t) continue;
-      t.radiation = Math.max(t.radiation, Math.round(100 * (1 - d / 9)));
-      if (d <= 4.5 && t.type !== 'river') {
+      t.radiation = Math.max(t.radiation, Math.round(100 * (1 - d / 26)));
+      if (d <= 8.5 && t.type !== 'river') {
         if (t.buildingId) removeBuildingAtTile(world, t.x, t.y);
         t.type = 'grass';
-        t.fire = Math.max(t.fire, 88);
-        t.condition = 10;
+        t.fire = Math.max(t.fire, 95);
+        t.condition = 8;
         t.powerLineCut = true;
-      } else if (d <= 7.0) {
-        t.condition = Math.max(12, t.condition - 45);
-        t.fire = Math.max(t.fire, 50);
+      } else if (d <= 15.0) {
+        t.condition = Math.max(10, t.condition - 55);
+        t.fire = Math.max(t.fire, 65);
+        if (d <= 11.5) t.powerLineCut = true;
+      } else {
+        t.condition = Math.max(18, t.condition - 22);
       }
     }
   }
 
-  for (let k = 0; k < 40; k++) {
+  for (let k = 0; k < 70; k++) {
     const a = Math.random() * Math.PI * 2;
-    const sp = 30 + Math.random() * 140;
+    const sp = 40 + Math.random() * 220;
     spawnParticle(
       world,
       k % 2 === 0 ? 'fire' : 'smoke',
@@ -907,8 +1115,8 @@ export function triggerNuclearMeltdown(world: WorldState, plantTile: Tile): void
       (cy + 0.5) * TILE_SIZE,
       Math.cos(a) * sp,
       Math.sin(a) * sp,
-      8 + Math.random() * 10,
-      2.2,
+      10 + Math.random() * 14,
+      2.8,
       k % 3 === 0 ? '#a3e635' : '#f97316'
     );
   }
@@ -917,14 +1125,15 @@ export function triggerNuclearMeltdown(world: WorldState, plantTile: Tile): void
   world.terrainDirty = true;
   recalculatePowerGrid(world);
 
-  // Evacuate citizens away from blast center!
+  // Evacuate citizens away from massive blast/radiation zone!
   for (const c of world.citizens) {
     const d = Math.hypot(c.x - cx * TILE_SIZE, c.y - cy * TILE_SIZE);
-    if (d < 520) {
+    if (d < 1100) {
       c.fleeingFire = true;
       c.insideBuilding = false;
+      c.currentBuildingId = null;
       c.happiness = Math.max(5, c.happiness - 45);
-      c.thought = 'KERNSCHMELZE! Sofort raus aus der Stadt!';
+      c.thought = 'KERNSCHMELZE! Sofort raus aus der Sperrzone!';
       c.thoughtIcon = 'radiation';
       const safeX = Math.max(4, Math.min(GRID_W - 5, cx < GRID_W / 2 ? GRID_W - 10 : 10));
       const safeY = Math.max(4, Math.min(GRID_H - 5, cy < GRID_H / 2 ? GRID_H - 10 : 10));
@@ -2202,6 +2411,42 @@ export function applyRumorToCitizen(world: WorldState, c: Citizen, rumor: RumorT
   spawnParticle(world, 'rumor', c.x, c.y - 10, (Math.random() - 0.5) * 14, -16, 4, 0.9, meta.color);
 }
 
+function enRouteShortActivity(activity: Citizen['activity'], fallback: string): string {
+  switch (activity) {
+    case 'school':
+      return 'Auf dem Weg zur Schule';
+    case 'kindergarten':
+      return 'Auf dem Weg zur Kita';
+    case 'work':
+      return 'Auf dem Weg zur Arbeit';
+    case 'sleep':
+    case 'home':
+      return 'Auf dem Weg nach Hause';
+    case 'doctor':
+      return 'Auf dem Weg zum Arzt';
+    case 'pharmacy':
+      return 'Auf dem Weg zur Apotheke';
+    case 'shopping':
+      return 'Auf dem Weg zum Einkaufen';
+    case 'car_dealership':
+      return 'Auf dem Weg zum Autohaus';
+    case 'gym':
+      return 'Auf dem Weg ins Gym';
+    case 'casino':
+      return 'Auf dem Weg ins Casino';
+    case 'lunch':
+      return 'Auf dem Weg zum Essen';
+    case 'leisure':
+      return 'Unterwegs (Freizeit)';
+    case 'shelter':
+      return 'Sucht Schutz vor Regen';
+    case 'protest':
+      return 'Auf dem Weg zur Demo';
+    default:
+      return fallback;
+  }
+}
+
 function routeCitizenToDestination(
   world: WorldState,
   c: Citizen,
@@ -2215,9 +2460,12 @@ function routeCitizenToDestination(
   const startTile = { x: Math.floor(c.x / TILE_SIZE), y: Math.floor(c.y / TILE_SIZE) };
   const distTiles = Math.hypot(destTile.x - startTile.x, destTile.y - startTile.y);
   c.insideBuilding = false;
+  c.currentBuildingId = null;
   c.activity = activity;
-  c.shortActivity = shortActivity;
-  c.activityLabel = `${shortActivity} · ${destLabel}`;
+  c.arrivalShortActivity = shortActivity;
+  const walkingLabel = enRouteShortActivity(activity, shortActivity);
+  c.shortActivity = walkingLabel;
+  c.activityLabel = `${walkingLabel} · ${destLabel}`;
   c.targetTile = destTile;
   c.targetLabel = destLabel;
   c.thought = thought;
@@ -2329,6 +2577,7 @@ export function updateCitizens(world: WorldState, dt: number): void {
   const casinos = world.buildings.filter((b) => b.type === 'casino');
   const shops = world.buildings.filter((b) => b.type === 'shop' || b.type === 'market');
   const cafes = world.buildings.filter((b) => b.type === 'cafe');
+  const dealerships = world.buildings.filter((b) => b.type === 'car_dealership');
 
   let cachedTiles = _tileListCache.get(world);
   if (!cachedTiles || cachedTiles.tick <= 0 || world.terrainDirty) {
@@ -2707,9 +2956,12 @@ export function updateCitizens(world: WorldState, dt: number): void {
       continue;
     }
 
-    // Leisure / Weekend / Errand choices: Casino, Gym, Shopping, Café, Socializing (boosted when very happy!), Park!
+    // Leisure / Weekend / Errand choices: Car Dealership, Casino, Gym, Shopping, Café, Socializing, Park!
     const roll = Math.random();
-    if (c.ageGroup === 'adult' && casinos.length > 0 && (c.traits.gambling >= 66 || c.rumor === 'casino_fever') && c.money >= 120 && roll < 0.22) {
+    if (c.ageGroup === 'adult' && !c.ownedVehicleId && dealerships.length > 0 && c.money >= 2600 && roll < 0.14) {
+      const dl = dealerships[Math.floor(Math.random() * dealerships.length)];
+      routeCitizenToDestination(world, c, dl.cells[0], dl.name, 'car_dealership', 'Schaut Autos an', `Möchte ein Auto im ${dl.name} kaufen!`, 'car');
+    } else if (c.ageGroup === 'adult' && casinos.length > 0 && (c.traits.gambling >= 66 || c.rumor === 'casino_fever') && c.money >= 120 && roll < 0.24) {
       const cas = casinos[Math.floor(Math.random() * casinos.length)];
       routeCitizenToDestination(world, c, cas.cells[0], cas.name, 'casino', 'Im Casino', 'Versucht sein Glück im Grand Casino!', 'dice');
     } else if (c.ageGroup === 'adult' && gyms.length > 0 && (c.bodyMass === 'heavy' || c.rumor === 'fitness_boom' || c.fitness < 55) && roll < 0.42) {
@@ -2749,17 +3001,62 @@ function handleCitizenArrival(world: WorldState, c: Citizen): void {
     'pharmacy',
     'clinic',
     'shopping',
+    'car_dealership',
     'lunch',
     'shelter',
   ]);
+  if (c.arrivalShortActivity) {
+    c.shortActivity = c.arrivalShortActivity;
+    c.activityLabel = `${c.arrivalShortActivity} · ${c.targetLabel}`;
+  }
   if (insideActivities.has(c.activity) && !c.homeless) {
     c.insideBuilding = true;
     c.x = (c.targetTile.x + 0.5) * TILE_SIZE;
     c.y = (c.targetTile.y + 0.5) * TILE_SIZE;
+    const destTile = getTile(world, c.targetTile.x, c.targetTile.y);
+    c.currentBuildingId = destTile?.buildingId ?? null;
   }
 
   // Real financial & gameplay effects on arrival!
-  if (c.activity === 'work' && c.job === 'Freelancer') {
+  if (c.activity === 'car_dealership' && !c.ownedVehicleId && c.money >= 2600) {
+    c.money -= 2600;
+    c.happiness = Math.min(100, c.happiness + 16);
+    c.shortActivity = 'Kauft ein Auto';
+    c.thought = 'Endlich ein eigenes Auto im Autohaus gekauft!';
+    c.thoughtIcon = 'car';
+    const roadNear = findNearestRoad(world, c.targetTile, 6);
+    if (roadNear) {
+      const carPalette = ['#ef4444', '#3b82f6', '#10b981', '#f59e0b', '#e2e8f0', '#6366f1', '#14b8a6'];
+      const vId = `veh-${world.nextId++}`;
+      const newCar: Vehicle = {
+        id: vId,
+        kind: Math.random() < 0.55 ? 'sedan' : 'compact',
+        color: carPalette[world.nextId % carPalette.length],
+        x: (roadNear.x + 0.5) * TILE_SIZE,
+        y: (roadNear.y + 0.5) * TILE_SIZE,
+        angle: 0,
+        speed: 0,
+        maxSpeed: 76,
+        path: [],
+        pathIndex: 0,
+        state: 'parked',
+        stateTimer: 4,
+        sirenOn: false,
+        assignedIncidentId: null,
+        originTile: { x: roadNear.x, y: roadNear.y },
+        destinationLabel: 'Neuwagen',
+        destinationTile: null,
+        ownerCitizenId: c.id,
+        driverCitizenId: null,
+        passengerIds: [],
+        stuckTimer: 0,
+      };
+      world.vehicles.push(newCar);
+      c.ownedVehicleId = vId;
+      pushSound(world, 'coin');
+      pushEvent(world, `${c.name} hat ein neues Auto im ${c.targetLabel} gekauft!`, 'positive', c.targetTile.x, c.targetTile.y);
+    }
+  } else if (c.activity === 'work' && c.job === 'Freelancer') {
     c.money += 120; // Auftragsarbeit payout!
   } else if (c.activity === 'shopping') {
     const sh = world.buildings.find((b) => b.x <= c.targetTile.x && c.targetTile.x < b.x + b.w && b.y <= c.targetTile.y && c.targetTile.y < b.y + b.h);
@@ -3220,7 +3517,13 @@ function mergeOrCreateBuildingAt(
           ? 'solar_array'
           : bType === 'nuclear_plant'
             ? 'nuclear_dome'
-            : bType === 'prison'
+            : bType === 'car_dealership'
+              ? 'car_showroom'
+              : bType === 'substation'
+                ? 'substation_yard'
+                : bType === 'sewage_plant' || bType === 'pump_station'
+                  ? 'sewage_basins'
+                  : bType === 'prison'
               ? 'prison_yard'
               : bType === 'casino'
                 ? 'casino_neon'
@@ -3244,7 +3547,13 @@ function mergeOrCreateBuildingAt(
                   ? '#1e3a5f'
                   : bType === 'nuclear_plant'
                     ? '#94a3b8'
-                    : bType === 'coal_plant'
+                    : bType === 'car_dealership'
+                      ? '#1e40af'
+                      : bType === 'substation'
+                        ? '#64748b'
+                        : bType === 'sewage_plant' || bType === 'pump_station'
+                          ? '#0f766e'
+                          : bType === 'coal_plant'
                       ? '#3b3f47'
                       : bType === 'subway_station'
                         ? '#1d4ed8'
@@ -3254,17 +3563,26 @@ function mergeOrCreateBuildingAt(
     facadeColor: bType === 'office' || bType === 'hospital' ? '#b8c1cc' : '#d8d0c3',
     height:
       bType === 'nuclear_plant'
-        ? 3.8
-        : bType === 'office' || bType === 'hospital' || bType === 'casino'
-          ? 2.8
-          : bType === 'solar_park' || bType === 'subway_station'
-            ? 1.0
-            : 2.0,
+        ? 5.2
+        : bType === 'car_dealership'
+          ? 1.9
+          : bType === 'substation'
+            ? 1.35
+            : bType === 'sewage_plant'
+              ? 1.45
+              : bType === 'pump_station'
+                ? 1.25
+                : bType === 'office' || bType === 'hospital' || bType === 'casino'
+                  ? 2.8
+                  : bType === 'solar_park' || bType === 'subway_station'
+                    ? 1.0
+                    : 2.0,
     tier: 'standard',
     landValue: 55,
     rent: 950,
     condition: 98,
     powered: true,
+    sewageConnected: true,
     fire: 0,
     ownerCitizenId: null,
     stock: 90,
@@ -3399,12 +3717,112 @@ export function applyGodTool(
     pushSound(world, 'water');
     return { acted: true };
   }
+  if (tool === 'power_line') {
+    if (tile.type === 'river') return { acted: false };
+    tile.hasPowerLine = true;
+    tile.powerLineCut = false;
+    tile.powerLineType = isRuralDistrict(tile.district) ? 'overhead' : 'underground';
+    recalculatePowerGrid(world);
+    world.terrainDirty = true;
+    pushSound(world, 'build');
+    return { acted: true };
+  }
+  if (tool === 'sewage_pipe') {
+    tile.hasSewagePipe = true;
+    recalculateSewageGrid(world);
+    world.terrainDirty = true;
+    pushSound(world, 'water');
+    return { acted: true };
+  }
   if (tool === 'park' || tool === 'forest' || tool === 'power') {
     if (tile.type === 'river') return { acted: false };
     if (tile.buildingId) removeBuildingAtTile(world, tx, ty);
     const newType: TileType = tool === 'power' ? 'wind_turbine' : tool;
     tile.type = newType;
     tile.name = nameForTile(newType, rng, world.nextId++);
+    recalcRoadIntersections(world);
+    recalculatePowerGrid(world);
+    world.terrainDirty = true;
+    pushSound(world, 'build');
+    return { acted: true };
+  }
+
+  // Large multi-tile footprints for realistic scale (Nuclear Plant 4x4, Sewage Plant 3x2, Car Dealership 2x2, Substation 2x1)
+  if (tool === 'nuclear_plant' || tool === 'sewage_plant' || tool === 'car_dealership' || tool === 'substation') {
+    const fw = tool === 'nuclear_plant' ? 4 : tool === 'sewage_plant' ? 3 : 2;
+    const fh = tool === 'nuclear_plant' ? 4 : tool === 'substation' ? 1 : 2;
+    const cells: GridPoint[] = [];
+    for (let dy = 0; dy < fh; dy++) {
+      for (let dx = 0; dx < fw; dx++) {
+        const ct = getTile(world, tx + dx, ty + dy);
+        if (!ct || ct.type === 'river') return { acted: false };
+        cells.push({ x: tx + dx, y: ty + dy });
+      }
+    }
+    for (const c of cells) {
+      const ct = world.tiles[tileIndex(c.x, c.y)];
+      if (ct.buildingId) removeBuildingAtTile(world, c.x, c.y);
+      ct.type = tool as BuildingTileType;
+      ct.hasPowerLine = true;
+      ct.powerLineType = isRuralDistrict(ct.district) ? 'overhead' : 'underground';
+      ct.hasSewagePipe = true;
+      if (tool === 'substation') {
+        ct.isSubstation = true;
+        world.substationTiles.push({ x: c.x, y: c.y });
+      }
+    }
+    const bId = `b-${world.nextId++}`;
+    const bName = nameForTile(tool as TileType, rng, world.nextId);
+    const b: Building = {
+      id: bId,
+      type: tool as BuildingTileType,
+      district: tile.district,
+      name: bName,
+      x: tx,
+      y: ty,
+      w: fw,
+      h: fh,
+      cells,
+      courtyardCells: [],
+      shape: 'rect',
+      roofStyle:
+        tool === 'nuclear_plant'
+          ? 'nuclear_dome'
+          : tool === 'sewage_plant'
+            ? 'sewage_basins'
+            : tool === 'car_dealership'
+              ? 'car_showroom'
+              : 'substation_yard',
+      roofColor:
+        tool === 'nuclear_plant'
+          ? '#94a3b8'
+          : tool === 'sewage_plant'
+            ? '#0f766e'
+            : tool === 'car_dealership'
+              ? '#1e40af'
+              : '#64748b',
+      facadeColor: tool === 'car_dealership' ? '#cbd5e1' : '#9aa4b2',
+      height: tool === 'nuclear_plant' ? 5.2 : tool === 'car_dealership' ? 1.9 : tool === 'sewage_plant' ? 1.45 : 1.35,
+      tier: 'standard',
+      landValue: tool === 'car_dealership' ? 68 : 44,
+      rent: tool === 'car_dealership' ? 1200 : 0,
+      condition: 98,
+      powered: true,
+      sewageConnected: true,
+      fire: 0,
+      ownerCitizenId: null,
+      stock: 100,
+      parkingCapacity: tool === 'car_dealership' ? 12 : 0,
+      parkedCount: 0,
+      constructionProgress: 1,
+      occupantIds: [],
+    };
+    for (const c of cells) {
+      const ct = world.tiles[tileIndex(c.x, c.y)];
+      ct.buildingId = bId;
+      ct.name = bName;
+    }
+    world.buildings.push(b);
     recalcRoadIntersections(world);
     recalculatePowerGrid(world);
     world.terrainDirty = true;
@@ -3433,8 +3851,8 @@ export function applyGodTool(
     'subway_station',
     'solar_park',
     'coal_plant',
-    'nuclear_plant',
     'power_plant',
+    'pump_station',
   ]);
   if (buildingTools.has(tool)) {
     if (tile.type === 'river') return { acted: false };
@@ -3472,11 +3890,13 @@ export function computeCityStats(world: WorldState): CityStats {
     if (c.rumor) activeRumors++;
   }
 
-  let rentSum = 0, lvSum = 0, bCount = 0, hospitalCount = 0, policeCount = 0, subwayStations = 0;
+  let rentSum = 0, lvSum = 0, bCount = 0, hospitalCount = 0, policeCount = 0, subwayStations = 0, sewagePlantCount = 0, carDealershipCount = 0;
   for (const b of world.buildings) {
     if (b.type === 'hospital') hospitalCount++;
     if (b.type === 'police_station') policeCount++;
     if (b.type === 'subway_station') subwayStations++;
+    if (b.type === 'sewage_plant') sewagePlantCount++;
+    if (b.type === 'car_dealership') carDealershipCount++;
     if (b.type === 'residential' || b.type === 'office' || b.type === 'cafe' || b.type === 'shop' || b.type === 'hotel' || b.type === 'market') {
       rentSum += b.rent;
       lvSum += b.landValue;
@@ -3520,6 +3940,12 @@ export function computeCityStats(world: WorldState): CityStats {
     powerUsagePct: world.powerUsagePct,
     blackoutTiles: world.blackoutTiles,
     substationCount: world.substationTiles.length,
+    sewageDemand: world.sewageDemand,
+    sewageCapacity: world.sewageCapacity,
+    sewageUsagePct: world.sewageUsagePct,
+    unservicedSewageTiles: world.unservicedSewageTiles,
+    sewagePlantCount,
+    carDealershipCount,
     activeVehicles: world.vehicles.length,
     drivingVehicles: world.vehicles.filter((v) => v.state !== 'parked').length,
     activeIncidents: activeIncidents.length,
@@ -3692,21 +4118,68 @@ export function getInspectorSnapshot(
     { label: 'Stadtteil', value: DISTRICT_LABELS[tile.district] },
     { label: 'Zustand', value: `${Math.round(tile.condition)}%` },
     { label: 'Lärmpegel', value: `${tile.noise} dB` },
-    { label: 'Stromnetz', value: tile.powered ? 'Versorgt' : 'Stromausfall', accent: tile.powered ? '#4ade80' : '#ef4444' },
+    {
+      label: 'Stromnetz',
+      value: tile.powered
+        ? tile.powerLineType === 'overhead'
+          ? 'Versorgt (Freileitung)'
+          : 'Versorgt (Erdkabel)'
+        : 'Stromausfall',
+      accent: tile.powered ? '#4ade80' : '#ef4444',
+    },
+    {
+      label: 'Abwasser',
+      value: tile.sewageOverflow > 0.1
+        ? 'Überlastet / Rückstau'
+        : tile.sewageConnected
+          ? 'Angeschlossen'
+          : 'Kein Kanalanschluss',
+      accent: tile.sewageOverflow > 0.1 ? '#f59e0b' : tile.sewageConnected ? '#14b8a6' : '#ef4444',
+    },
   ];
+  const peopleLinks: InspectorPersonLink[] = [];
   if (b) {
+    const insideCitizens = world.citizens.filter(
+      (c) =>
+        c.insideBuilding &&
+        (c.currentBuildingId === b.id ||
+          (Math.floor(c.x / TILE_SIZE) >= b.x &&
+            Math.floor(c.x / TILE_SIZE) < b.x + b.w &&
+            Math.floor(c.y / TILE_SIZE) >= b.y &&
+            Math.floor(c.y / TILE_SIZE) < b.y + b.h))
+    );
+    rows.unshift({
+      label: 'Personen im Gebäude',
+      value: `${insideCitizens.length} anwesend (Dach transparent)`,
+      accent: insideCitizens.length > 0 ? '#38bdf8' : undefined,
+    });
+    for (const ic of insideCitizens.slice(0, 8)) {
+      peopleLinks.push({ id: ic.id, name: ic.name, relation: ic.shortActivity });
+    }
     rows.unshift({ label: 'Parzellen', value: b.cells.length > 1 ? `${b.cells.length} (Komplex)` : '1 Parzelle' });
     if (b.rent > 0) rows.push({ label: 'Miete', value: `${b.rent.toLocaleString('de-DE')} €` });
     if (owner) rows.push({ label: 'Eigentümer', value: owner.name, accent: '#e0a230' });
     if (b.type === 'shop' || b.type === 'cafe' || b.type === 'market') {
       rows.push({ label: 'Warenbestand', value: `${Math.round(b.stock)}%` });
     }
+    if (b.type === 'car_dealership') {
+      rows.push({ label: 'Autohaus', value: 'Neuwagen & Gebrauchtwagen (2.600 €)', accent: '#38bdf8' });
+    }
+    if (b.type === 'substation') {
+      rows.push({ label: 'Umspannwerk', value: 'Transformiert Freileitung ↔ Erdkabel', accent: '#facc15' });
+    }
+    if (b.type === 'sewage_plant') {
+      rows.push({ label: 'Klärwerk', value: `Auslastung ${world.sewageUsagePct}%`, accent: '#14b8a6' });
+    }
     if (b.parkingCapacity > 0) {
       rows.push({ label: 'Parkplätze', value: `${b.parkedCount} / ${b.parkingCapacity} belegt` });
     }
     if (b.type === 'nuclear_plant') {
-      rows.push({ label: 'Reaktor-Risiko', value: '1% Kernschmelze / Tag', accent: '#f59e0b' });
+      rows.push({ label: 'Reaktor-Risiko', value: '1% Kernschmelze / Tag (24-Kachel-Sperrzone)', accent: '#f59e0b' });
     }
+  }
+  if (tile.radiation > 0) {
+    rows.push({ label: 'Strahlung', value: `${Math.round(tile.radiation)} mSv (Sperrzone!)`, accent: '#a3e635' });
   }
   if (tile.constructionTimer > 0) {
     rows.push({ label: 'Baustelle', value: `Aktiv (${Math.ceil(tile.constructionTimer)}s)`, accent: '#f59e0b' });
@@ -3719,6 +4192,7 @@ export function getInspectorSnapshot(
     id: target.id,
     title: b ? b.name : tile.name,
     subtitle: b && b.shape === 'merged' ? 'Zusammengebauter Gebäudekomplex' : DISTRICT_LABELS[tile.district],
+    peopleLinks: peopleLinks.length > 0 ? peopleLinks : undefined,
     rows,
   };
 }

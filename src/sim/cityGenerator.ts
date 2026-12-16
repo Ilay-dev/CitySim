@@ -210,9 +210,15 @@ function makeEmptyTile(x: number, y: number, variant: number, district: District
     tier: 'standard',
     powered: true,
     powerLineCut: false,
+    hasPowerLine: false,
+    powerLineType: 'none',
     powerLoad: 0.4,
     powerDistance: -1,
     isSubstation: false,
+    hasSewagePipe: false,
+    sewageConnected: true,
+    sewageLoad: 0.35,
+    sewageOverflow: 0,
     waterFlood: 0,
     fire: 0,
     trafficDensity: 0,
@@ -569,7 +575,13 @@ export function generateCity(seedInput?: number): WorldState {
                 ? 'solar_array'
                 : type === 'nuclear_plant'
                   ? 'nuclear_dome'
-                  : type === 'prison'
+                  : type === 'car_dealership'
+                    ? 'car_showroom'
+                    : type === 'substation'
+                      ? 'substation_yard'
+                      : type === 'sewage_plant' || type === 'pump_station'
+                        ? 'sewage_basins'
+                        : type === 'prison'
                     ? 'prison_yard'
                     : type === 'casino'
                       ? 'casino_neon'
@@ -609,7 +621,13 @@ export function generateCity(seedInput?: number): WorldState {
                       ? '#1e3a5f'
                       : type === 'nuclear_plant'
                         ? '#94a3b8'
-                        : type === 'coal_plant'
+                        : type === 'car_dealership'
+                          ? '#1e40af'
+                          : type === 'substation'
+                            ? '#64748b'
+                            : type === 'sewage_plant' || type === 'pump_station'
+                              ? '#0f766e'
+                              : type === 'coal_plant'
                           ? '#3b3f47'
                           : type === 'subway_station'
                             ? '#1d4ed8'
@@ -636,8 +654,16 @@ export function generateCity(seedInput?: number): WorldState {
       (type === 'landmark'
         ? 4.6
         : type === 'nuclear_plant'
-          ? 3.8
-          : type === 'office' || type === 'hotel'
+          ? 5.2
+          : type === 'car_dealership'
+            ? 1.9
+            : type === 'substation'
+              ? 1.35
+              : type === 'sewage_plant'
+                ? 1.45
+                : type === 'pump_station'
+                  ? 1.25
+                  : type === 'office' || type === 'hotel'
             ? 2.8 + rng() * 1.4
             : type === 'hospital' || type === 'culture' || type === 'casino'
               ? 2.8
@@ -670,6 +696,7 @@ export function generateCity(seedInput?: number): WorldState {
       rent: type === 'residential' || type === 'office' || type === 'shop' || type === 'cafe' ? 980 : 0,
       condition: 90 + Math.floor(rng() * 10),
       powered: true,
+      sewageConnected: true,
       fire: 0,
       ownerCitizenId: null,
       stock: type === 'shop' || type === 'cafe' || type === 'market' || type === 'pharmacy' ? 85 : 100,
@@ -850,14 +877,29 @@ export function generateCity(seedInput?: number): WorldState {
   tryPlaceRectNear(
     Math.round(cx + Math.cos(industryAngle - 0.5) * 44),
     Math.round(cy + Math.sin(industryAngle - 0.5) * 34),
-    3,
-    3,
+    5,
+    4,
     'nuclear_plant',
     'Kernkraftwerk Isar',
-    28,
+    30,
     true,
-    { roofStyle: 'nuclear_dome', height: 3.8 }
+    { roofStyle: 'nuclear_dome', height: 5.2 }
   );
+  // Dedicated Substations (Umspannwerke) bridging rural overhead lines to urban underground grids
+  tryPlaceRectNear(indX - 6, indY - 4, 2, 1, 'substation', 'Umspannwerk Süd', 20, true, { roofStyle: 'substation_yard', height: 1.35 });
+  tryPlaceRectNear(cx + 18, cy - 16, 2, 1, 'substation', 'Umspannwerk Nordost', 22, true, { roofStyle: 'substation_yard', height: 1.35 });
+  tryPlaceRectNear(cx - 22, cy + 12, 2, 1, 'substation', 'Umspannwerk West', 22, true, { roofStyle: 'substation_yard', height: 1.35 });
+
+  // Complete Sewage System Infrastructure (Klärwerke & Abwasser-Pumpwerke)
+  tryPlaceRectNear(indX + 12, indY - 8, 3, 2, 'sewage_plant', 'Klärwerk Isar-Süd', 26, true, { roofStyle: 'sewage_basins', height: 1.45 });
+  tryPlaceRectNear(cx - 28, cy - 18, 3, 2, 'sewage_plant', 'Klärwerk Nordwest', 28, true, { roofStyle: 'sewage_basins', height: 1.45 });
+  tryPlaceRectNear(cx + 12, cy + 14, 1, 1, 'pump_station', 'Pumpwerk Ost', 18, true, { roofStyle: 'sewage_basins', height: 1.25 });
+  tryPlaceRectNear(cx - 14, cy - 10, 1, 1, 'pump_station', 'Pumpwerk Mitte', 18, true, { roofStyle: 'sewage_basins', height: 1.25 });
+
+  // Car Dealerships (Autohäuser)
+  tryPlaceRectNear(cx + 14, cy + 8, 3, 2, 'car_dealership', 'Autohaus Bavaria', 20, true, { roofStyle: 'car_showroom', height: 1.9 });
+  tryPlaceRectNear(cx - 16, cy - 12, 3, 2, 'car_dealership', 'Auto-Zentrum Nord', 22, true, { roofStyle: 'car_showroom', height: 1.9 });
+  tryPlaceRectNear(indX - 8, indY + 5, 2, 2, 'car_dealership', 'E-Mobilität & Gebrauchtwagen', 22, true, { roofStyle: 'car_showroom', height: 1.8 });
   tryPlaceRectNear(
     Math.round(cx + Math.cos(parkAngle + 1.1) * 42),
     Math.round(cy + Math.sin(parkAngle + 1.1) * 32),
@@ -995,12 +1037,29 @@ export function generateCity(seedInput?: number): WorldState {
   const tempWorldLike = { width: GRID_W, height: GRID_H, tiles } as WorldState;
   recalcRoadIntersections(tempWorldLike);
 
-  // Place 8 district transformer substations on major intersections
+  // Place 8 district transformer substations on major intersections + mark initial power/sewage networks
   const subCandidates = tiles.filter((t) => t.type === 'road' && t.hasSignal);
   for (let i = 0; i < subCandidates.length && substationTiles.length < 8; i += Math.max(1, Math.floor(subCandidates.length / 8))) {
     const st = subCandidates[i];
     st.isSubstation = true;
     substationTiles.push({ x: st.x, y: st.y });
+  }
+  for (const t of tiles) {
+    if (t.type === 'substation') {
+      t.isSubstation = true;
+      substationTiles.push({ x: t.x, y: t.y });
+    }
+    if (t.type === 'road' || t.type === 'bridge' || t.type === 'plaza' || t.buildingId !== null) {
+      const isRural =
+        t.district === 'umland_west' ||
+        t.district === 'umland_ost' ||
+        t.district === 'flughafen_areal' ||
+        t.district === 'stadtwald' ||
+        t.district === 'isarauen';
+      t.hasPowerLine = true;
+      t.powerLineType = isRural ? 'overhead' : 'underground';
+      t.hasSewagePipe = true;
+    }
   }
 
   // 7. Districts Metadata
@@ -1019,7 +1078,7 @@ export function generateCity(seedInput?: number): WorldState {
   // 8. Spawn 260 Diverse Citizens (Adults, Couples, Kids/Toddlers, CEOs, Dealers, Thieves, Activists, Tourists)
   const resBuildings = buildings.filter((b) => b.type === 'residential' || b.type === 'farm');
   const workBuildings = buildings.filter((b) =>
-    ['office', 'factory', 'cafe', 'shop', 'market', 'hospital', 'doctor', 'pharmacy', 'school', 'kindergarten', 'police_station', 'casino', 'gym', 'hotel', 'farm'].includes(b.type)
+    ['office', 'factory', 'cafe', 'shop', 'market', 'hospital', 'doctor', 'pharmacy', 'school', 'kindergarten', 'police_station', 'casino', 'gym', 'hotel', 'farm', 'car_dealership', 'sewage_plant', 'substation'].includes(b.type)
   );
   const hotelBuildings = buildings.filter((b) => b.type === 'hotel');
   const citizens: Citizen[] = [];
@@ -1380,6 +1439,7 @@ export function generateCity(seedInput?: number): WorldState {
     incidents: [],
     particles: [],
     powerEdges: [],
+    sewageEdges: [],
     events: [
       {
         id: `ev-${nextId++}`,
@@ -1423,6 +1483,10 @@ export function generateCity(seedInput?: number): WorldState {
     powerCapacityMW: 0,
     powerUsagePct: 0,
     blackoutTiles: 0,
+    sewageDemand: 0,
+    sewageCapacity: 0,
+    sewageUsagePct: 0,
+    unservicedSewageTiles: 0,
     deathsCount: 0,
     birthsCount: 0,
     arrestsCount: 0,
@@ -1493,6 +1557,13 @@ function pickJobForWorkBuilding(
       return { job: pick(rng, ['Croupier', 'Casino-Manager']), salary: 3200 };
     case 'gym':
       return { job: 'Fitnesstrainer/in', salary: 2600 };
+    case 'car_dealership':
+      return { job: pick(rng, ['Automobilverkäufer/in', 'KFZ-Meister', 'Autohaus-Leiter']), salary: 3450 };
+    case 'sewage_plant':
+    case 'pump_station':
+      return { job: pick(rng, ['Abwassertechniker/in', 'Umweltingenieur']), salary: 3250 };
+    case 'substation':
+      return { job: 'Netztechniker/in', salary: 3650 };
     case 'hotel':
       return { job: pick(rng, ['Hotelmanagerin', 'Concierge']), salary: 3100 };
     default:
@@ -1612,6 +1683,14 @@ export function nameForTile(type: TileType, rng: () => number, seq: number): str
       return `Kohlekraftwerk ${(seq % 4) + 1}`;
     case 'nuclear_plant':
       return `Kernkraftwerk ${(seq % 3) + 1}`;
+    case 'substation':
+      return `Umspannwerk ${(seq % 12) + 1}`;
+    case 'sewage_plant':
+      return `Klärwerk ${(seq % 6) + 1}`;
+    case 'pump_station':
+      return `Pumpwerk ${(seq % 10) + 1}`;
+    case 'car_dealership':
+      return `Autohaus ${(seq % 8) + 1}`;
     case 'wind_turbine':
       return `Windkraftanlage ${(seq % 16) + 1}`;
     case 'factory':

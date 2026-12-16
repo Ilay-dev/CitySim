@@ -311,7 +311,7 @@ export const InspectorCard: React.FC<InspectorCardProps> = ({
         <div className="pt-2 border-t border-[#202938] space-y-1.5">
           <div className="flex items-center gap-1.5 text-[11px] font-semibold text-[#cbd5e1]">
             <Users className="w-3.5 h-3.5 text-[#8e9bad]" />
-            <span>Soziales Umfeld</span>
+            <span>{snapshot.kind === 'tile' ? 'Personen im Gebäude' : 'Soziales Umfeld'}</span>
           </div>
           <div className="space-y-1" data-testid="citizen-people-links">
             {snapshot.peopleLinks.map((person) => (

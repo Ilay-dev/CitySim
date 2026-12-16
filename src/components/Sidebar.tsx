@@ -271,7 +271,19 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 label="Stromnetz"
                 value={`${stats.powerUsagePct}%`}
                 valueClass={powerTone}
-                sub={`${stats.powerDemandMW} / ${stats.powerCapacityMW} MW`}
+                sub={`${stats.powerDemandMW}/${stats.powerCapacityMW} MW · ${stats.substationCount} Umsp.`}
+              />
+              <MetricTile
+                label="Abwasser"
+                value={`${stats.sewageUsagePct}%`}
+                valueClass={
+                  stats.unservicedSewageTiles > 15 || stats.sewageUsagePct > 100
+                    ? 'text-[#f87171]'
+                    : stats.sewageUsagePct > 82
+                      ? 'text-[#fbbf24]'
+                      : 'text-[#14b8a6]'
+                }
+                sub={`${stats.sewagePlantCount} Klärw. · ${stats.carDealershipCount} Autoh.`}
               />
               <MetricTile
                 label="Ø Miete & Lärm"

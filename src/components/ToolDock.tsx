@@ -4,6 +4,8 @@ import {
   Bike,
   Biohazard,
   Building2,
+  Cable,
+  Car,
   Coffee,
   Coins,
   Cross,
@@ -13,6 +15,7 @@ import {
   Factory,
   Flame,
   Footprints,
+  Gauge,
   Gavel,
   GraduationCap,
   Hammer,
@@ -36,6 +39,7 @@ import {
   Trees,
   Waves,
   Wind,
+  Zap,
   ZapOff,
 } from 'lucide-react';
 import { RUMOR_CATALOG, RumorType, ToolMode } from '../sim/types';
@@ -120,6 +124,13 @@ const CITY_TOOLS: ToolDef[] = [
     icon: <ParkingSquare className="w-4 h-4" />,
     accent: 'build',
     mergeable: true,
+  },
+  {
+    id: 'car_dealership',
+    label: 'Autohaus',
+    hint: 'Autohaus bauen (2×2) — Bürger kaufen hier neue Autos',
+    icon: <Car className="w-4 h-4" />,
+    accent: 'build',
   },
 ];
 
@@ -208,30 +219,37 @@ const SERVICE_TOOLS: ToolDef[] = [
 
 const INFRA_TOOLS: ToolDef[] = [
   {
-    id: 'subway_station',
-    label: 'U-Bahn',
-    hint: 'U-Bahn-Station im Stadtgebiet bauen (nicht im ländlichen Umland)',
-    icon: <TrainFront className="w-4 h-4" />,
+    id: 'power_line',
+    label: 'Leitung',
+    hint: 'Stromleitung legen — in der Stadt unterirdisch (Erdkabel), auf dem Land oberirdisch (Freileitung)',
+    icon: <Cable className="w-4 h-4" />,
     accent: 'build',
   },
   {
-    id: 'park',
-    label: 'Park',
-    hint: 'Stadtpark anlegen — hebt Bodenwert & Erholung (4)',
-    icon: <Trees className="w-4 h-4" />,
+    id: 'substation',
+    label: 'Umspannw.',
+    hint: 'Umspannwerk bauen (2×1) — verbindet Überland-Freileitungen mit dem Stadtnetz',
+    icon: <Zap className="w-4 h-4" />,
     accent: 'build',
   },
   {
-    id: 'forest',
-    label: 'Wald',
-    hint: 'Dichten 3D-Wald pflanzen',
-    icon: <TreePine className="w-4 h-4" />,
+    id: 'sewage_pipe',
+    label: 'Abwasser',
+    hint: 'Abwasserkanal verlegen — verbindet Gebäude mit Klärwerk & Pumpwerken',
+    icon: <Droplets className="w-4 h-4" />,
     accent: 'build',
   },
   {
-    id: 'river',
-    label: 'Fluss',
-    hint: 'Flusslauf malen — Straßen werden automatisch zu Brücken',
+    id: 'pump_station',
+    label: 'Pumpwerk',
+    hint: 'Abwasser-Pumpwerk — steigert Kanalkapazität & Druck im Netz',
+    icon: <Gauge className="w-4 h-4" />,
+    accent: 'build',
+  },
+  {
+    id: 'sewage_plant',
+    label: 'Klärwerk',
+    hint: 'Klärwerk bauen (3×2) — reinigt Abwasser für ganze Stadtteile',
     icon: <Waves className="w-4 h-4" />,
     accent: 'build',
   },
@@ -258,10 +276,38 @@ const INFRA_TOOLS: ToolDef[] = [
   },
   {
     id: 'nuclear_plant',
-    label: 'Atom',
-    hint: 'Atomkraftwerk — enorme Leistung, 1% tägliches Kernschmelze-Risiko!',
+    label: 'Atom 4×4',
+    hint: 'Großes Atomkraftwerk (4×4) — enorme Leistung, große Sperrzone bei Kernschmelze!',
     icon: <Radiation className="w-4 h-4" />,
     accent: 'hazard',
+  },
+  {
+    id: 'subway_station',
+    label: 'U-Bahn',
+    hint: 'U-Bahn-Station im Stadtgebiet bauen (nicht im ländlichen Umland)',
+    icon: <TrainFront className="w-4 h-4" />,
+    accent: 'build',
+  },
+  {
+    id: 'park',
+    label: 'Park',
+    hint: 'Stadtpark anlegen — hebt Bodenwert & Erholung (4)',
+    icon: <Trees className="w-4 h-4" />,
+    accent: 'build',
+  },
+  {
+    id: 'forest',
+    label: 'Wald',
+    hint: 'Dichten 3D-Wald pflanzen',
+    icon: <TreePine className="w-4 h-4" />,
+    accent: 'build',
+  },
+  {
+    id: 'river',
+    label: 'Fluss',
+    hint: 'Flusslauf malen — Straßen werden automatisch zu Brücken',
+    icon: <Waves className="w-4 h-4" />,
+    accent: 'build',
   },
   {
     id: 'signal',
@@ -454,7 +500,7 @@ export const ToolDock: React.FC<ToolDockProps> = ({
             [
               { id: 'city', label: 'Stadt' },
               { id: 'services', label: 'Dienste' },
-              { id: 'infra', label: 'Netz' },
+              { id: 'infra', label: 'Strom & Abwasser' },
               { id: 'events', label: 'Vorfälle' },
             ] as { id: DockTab; label: string }[]
           ).map((item) => {
