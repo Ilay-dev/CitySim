@@ -114,15 +114,15 @@ export const TopBar: React.FC<TopBarProps> = ({
   const shortWeekday = stats.weekdayLabel.slice(0, 2);
 
   return (
-    <header className="pointer-events-none absolute top-3 left-3 right-3 z-20 flex items-center justify-between gap-2">
-      {/* Left Cluster: Speeds [Pause, 1x, 5x, 15x, 30x] · Clock & Season · 7-Weather Popover */}
+    <header className="pointer-events-none absolute top-3 left-3 right-3 z-20 flex flex-wrap items-center justify-between gap-2">
+      {/* Left Cluster: Speeds [Pause, 0.5x, 1x, 5x, 30x] · Clock & Season · 7-Weather Popover */}
       <div
         data-testid="topbar-left"
-        className="pointer-events-auto flex items-center gap-1.5 bg-[#11151d]/95 border border-[#263040] rounded-xl px-1.5 py-1.5 shadow-xl shrink-0"
+        className="pointer-events-auto hud-panel flex items-center gap-1.5 rounded-xl px-1.5 py-1 shrink-0"
       >
         {/* Speed Segmented Control */}
         <div
-          className="flex items-center gap-0.5 bg-[#0a0d13] p-0.5 rounded-lg border border-[#1f2735]"
+          className="hud-well flex items-center gap-0.5 p-0.5 rounded-lg"
           role="group"
           aria-label="Simulationsgeschwindigkeit"
         >
@@ -140,10 +140,10 @@ export const TopBar: React.FC<TopBarProps> = ({
                 }}
                 aria-label={s === 0 ? 'Pause' : `Geschwindigkeit ${s}x`}
                 aria-pressed={active}
-                className={`px-1.5 py-1 text-[11px] font-mono tabular-nums rounded-md transition-colors whitespace-nowrap shrink-0 flex items-center justify-center ${
+                className={`px-1.5 py-1 text-[11px] font-mono tabular-nums rounded-md transition-all whitespace-nowrap shrink-0 flex items-center justify-center ${
                   active
-                    ? 'bg-[#e0a230] text-[#0c1016] font-semibold'
-                    : 'text-[#8e9bad] hover:text-[#f1f5f9] hover:bg-[#19202d]'
+                    ? 'hud-active font-semibold'
+                    : 'text-[#9aa7ba] hover:text-[#f8fafc] hover:bg-white/8'
                 }`}
               >
                 {s === 0 ? <Pause className="w-3 h-3" /> : <span>{`${s}x`}</span>}
@@ -231,13 +231,13 @@ export const TopBar: React.FC<TopBarProps> = ({
         </div>
       </div>
 
-      {/* Right Cluster: 8 Compact Map Lenses · Zeitung · Kinomodus · Reset · Sound · Drawer */}
+      {/* Right Cluster: Compact Map Lenses · Zeitung · Kinomodus · Reset · Sound · Drawer */}
       <div
         data-testid="topbar-right"
-        className="pointer-events-auto flex items-center gap-1 bg-[#11151d]/95 border border-[#263040] rounded-xl px-1.5 py-1.5 shadow-xl shrink-0"
+        className="pointer-events-auto hud-panel flex items-center gap-1 rounded-xl px-1.5 py-1 max-w-full overflow-x-auto sim-scroll"
       >
         <div
-          className="flex items-center gap-0.5 bg-[#0a0d13] p-0.5 rounded-lg border border-[#1f2735]"
+          className="hud-well flex items-center gap-0.5 p-0.5 rounded-lg shrink-0"
           role="group"
           aria-label="Karten-Ebenen"
         >
@@ -255,10 +255,10 @@ export const TopBar: React.FC<TopBarProps> = ({
                   onOverlayChange(ov.id);
                 }}
                 aria-pressed={active}
-                className={`px-1.5 py-1 text-[11px] rounded-md transition-colors whitespace-nowrap shrink-0 flex items-center gap-1 ${
+                className={`px-1.5 py-1 text-[11px] rounded-md transition-all whitespace-nowrap shrink-0 flex items-center gap-1 ${
                   active
-                    ? 'bg-[#e0a230] text-[#0c1016] font-semibold'
-                    : 'text-[#8e9bad] hover:text-[#f1f5f9] hover:bg-[#19202d]'
+                    ? 'hud-active font-semibold'
+                    : 'text-[#9aa7ba] hover:text-[#f8fafc] hover:bg-white/8'
                 }`}
               >
                 {ov.icon}

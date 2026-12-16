@@ -117,7 +117,7 @@ export const InspectorCard: React.FC<InspectorCardProps> = ({
       role="region"
       aria-label="Live-Inspektor"
       data-testid="inspector-card"
-      className="pointer-events-auto absolute top-16 left-3 z-20 w-[308px] max-h-[calc(100vh-164px)] overflow-y-auto sim-scroll bg-[#11151d]/95 border border-[#293446] rounded-2xl p-3.5 shadow-2xl space-y-3"
+      className="pointer-events-auto hud-panel absolute top-16 left-3 z-20 w-[308px] max-h-[calc(100vh-164px)] overflow-y-auto sim-scroll rounded-2xl p-3.5 space-y-3"
     >
       {/* Header */}
       <div className="flex items-start justify-between gap-2 pb-2.5 border-b border-[#202938]">

@@ -128,9 +128,36 @@ function createFacadeTexture(mode: 'day' | 'evening' | 'late_night'): THREE.Canv
   return tex;
 }
 
-/** Draws rich terrain ground canvas (roads, parks, crop fields, rivers, crosswalks, bus stops) */
+/** Procedural tiling water ripple bump map for shimmering reflective rivers */
+function createWaterRippleTexture(): THREE.CanvasTexture {
+  const c = document.createElement('canvas');
+  c.width = 128;
+  c.height = 128;
+  const ctx = c.getContext('2d')!;
+  ctx.fillStyle = '#808080';
+  ctx.fillRect(0, 0, 128, 128);
+  for (let y = 0; y < 128; y += 2) {
+    for (let x = 0; x < 128; x += 2) {
+      const v =
+        128 +
+        Math.sin(x * 0.22 + y * 0.08) * 32 +
+        Math.cos(y * 0.31 - x * 0.14) * 24 +
+        Math.sin((x + y) * 0.19) * 18;
+      const g = Math.max(0, Math.min(255, Math.round(v)));
+      ctx.fillStyle = `rgb(${g},${g},${g})`;
+      ctx.fillRect(x, y, 2, 2);
+    }
+  }
+  const tex = new THREE.CanvasTexture(c);
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(3, 3);
+  return tex;
+}
+
+/** Draws crisp, seamless 1:1 terrain ground canvas (continuous neighbor-aware asphalt roads, textured grass, cobblestones & riverbanks) */
 function drawTerrainToCanvas(canvas: HTMLCanvasElement, world: WorldState): void {
-  const scale = 0.5;
+  const scale = 1.0;
   const cw = Math.ceil(WORLD_W * scale);
   const ch = Math.ceil(WORLD_H * scale);
   if (canvas.width !== cw || canvas.height !== ch) {
@@ -145,24 +172,50 @@ function drawTerrainToCanvas(canvas: HTMLCanvasElement, world: WorldState): void
 
   const grassBase =
     world.season === 'winter'
-      ? '#d4dfe8'
+      ? '#d8e3ec'
       : world.season === 'autumn'
-        ? '#7b8750'
+        ? '#7e8a4e'
         : world.season === 'spring'
-          ? '#6da058'
-          : '#5f914e';
+          ? '#6da356'
+          : '#5c9148';
+  const grassLight =
+    world.season === 'winter'
+      ? '#e4edf4'
+      : world.season === 'autumn'
+        ? '#929958'
+        : world.season === 'spring'
+          ? '#7cb360'
+          : '#6ba353';
+  const grassDark =
+    world.season === 'winter'
+      ? '#c6d4e0'
+      : world.season === 'autumn'
+        ? '#6b7540'
+        : world.season === 'spring'
+          ? '#598d46'
+          : '#4c7d3c';
   const parkBase =
     world.season === 'winter'
-      ? '#c8d6e2'
+      ? '#cedbe6'
       : world.season === 'autumn'
-        ? '#889452'
-        : '#6eb05a';
+        ? '#8c9952'
+        : '#6cb358';
   const ruralGrass =
     world.season === 'winter'
-      ? '#dce6ee'
+      ? '#dde7ef'
       : world.season === 'autumn'
-        ? '#8d8c52'
-        : '#76a358';
+        ? '#949152'
+        : '#74a654';
+
+  const isRoadLike = (gx: number, gy: number): boolean => {
+    if (gx < 0 || gx >= GRID_W || gy < 0 || gy >= GRID_H) return false;
+    const ty = world.tiles[gy * GRID_W + gx].type;
+    return ty === 'road' || ty === 'bridge';
+  };
+  const isRiverAt = (gx: number, gy: number): boolean => {
+    if (gx < 0 || gx >= GRID_W || gy < 0 || gy >= GRID_H) return false;
+    return world.tiles[gy * GRID_W + gx].type === 'river';
+  };
 
   ctx.fillStyle = grassBase;
   ctx.fillRect(0, 0, WORLD_W, WORLD_H);
@@ -172,82 +225,164 @@ function drawTerrainToCanvas(canvas: HTMLCanvasElement, world: WorldState): void
       const t = world.tiles[y * GRID_W + x];
       const px = x * TILE_SIZE;
       const py = y * TILE_SIZE;
+      const h = (x * 73856093 ^ y * 19349663) & 255;
 
       if (t.type === 'grass') {
-        if (t.district === 'umland_west' || t.district === 'umland_ost') {
-          ctx.fillStyle = (x + y) % 5 === 0 ? '#879955' : ruralGrass;
-          ctx.fillRect(px, py, TILE_SIZE, TILE_SIZE);
-        }
-      } else if (t.type === 'crop_field') {
-        // Golden wheat & green vegetable field furrows!
-        const isWheat = (x + y) % 3 !== 0;
-        ctx.fillStyle = world.season === 'winter' ? '#cbd5e1' : isWheat ? '#d4b254' : '#739e44';
+        const isRural = t.district === 'umland_west' || t.district === 'umland_ost';
+        ctx.fillStyle = isRural ? (h % 3 === 0 ? '#85a356' : ruralGrass) : h % 3 === 0 ? grassLight : h % 5 === 0 ? grassDark : grassBase;
         ctx.fillRect(px, py, TILE_SIZE, TILE_SIZE);
-        ctx.fillStyle = isWheat ? 'rgba(161, 120, 32, 0.35)' : 'rgba(54, 83, 20, 0.28)';
-        for (let f = 3; f < TILE_SIZE; f += 6) {
+        // Subtle organic meadow texture tufts
+        ctx.fillStyle = 'rgba(255,255,255,0.06)';
+        ctx.fillRect(px + (h % 22), py + ((h * 3) % 24), 7, 5);
+        ctx.fillStyle = 'rgba(20,45,15,0.08)';
+        ctx.fillRect(px + ((h * 5) % 24), py + ((h * 7) % 24), 5, 4);
+      } else if (t.type === 'crop_field') {
+        const isWheat = (x + y) % 3 !== 0;
+        ctx.fillStyle = world.season === 'winter' ? '#d1dce6' : isWheat ? '#dbb858' : '#74a342';
+        ctx.fillRect(px, py, TILE_SIZE, TILE_SIZE);
+        ctx.fillStyle = isWheat ? 'rgba(154, 112, 26, 0.32)' : 'rgba(46, 78, 18, 0.28)';
+        for (let f = 2; f < TILE_SIZE; f += 5) {
           ctx.fillRect(px, py + f, TILE_SIZE, 2);
         }
       } else if (t.type === 'park' || t.type === 'forest') {
-        ctx.fillStyle = t.type === 'park' ? parkBase : '#426b3b';
+        ctx.fillStyle = t.type === 'park' ? parkBase : '#3e6937';
         ctx.fillRect(px, py, TILE_SIZE, TILE_SIZE);
+        // Natural dappled foliage shadow under forest/park floor
+        ctx.fillStyle = t.type === 'forest' ? 'rgba(18, 42, 16, 0.24)' : 'rgba(255, 255, 220, 0.08)';
+        ctx.fillRect(px + (h % 14), py + ((h * 3) % 14), 14, 14);
         if (t.type === 'park') {
-          ctx.fillStyle = 'rgba(232, 222, 202, 0.45)';
+          ctx.fillStyle = 'rgba(232, 222, 200, 0.52)';
           ctx.fillRect(px + 13, py, 6, TILE_SIZE);
           if ((x + y) % 3 === 0) {
-            ctx.fillStyle = '#e879f9';
-            ctx.fillRect(px + 4, py + 6, 4, 4);
-            ctx.fillStyle = '#facc15';
-            ctx.fillRect(px + 23, py + 18, 4, 4);
+            ctx.fillStyle = '#f472b6';
+            ctx.fillRect(px + 4, py + 7, 3, 3);
+            ctx.fillStyle = '#fde047';
+            ctx.fillRect(px + 23, py + 19, 3, 3);
           }
         }
       } else if (t.type === 'river') {
-        ctx.fillStyle = world.season === 'winter' ? '#3d6b8a' : '#22729c';
+        const edgeN = !isRiverAt(x, y - 1);
+        const edgeS = !isRiverAt(x, y + 1);
+        const edgeW = !isRiverAt(x - 1, y);
+        const edgeE = !isRiverAt(x + 1, y);
+        ctx.fillStyle = world.season === 'winter' ? '#3a6a8a' : '#18648c';
         ctx.fillRect(px, py, TILE_SIZE, TILE_SIZE);
+        // Shallow turquoise shore & sandy bank edges where river meets land
+        ctx.fillStyle = world.season === 'winter' ? '#6d95b0' : '#3594b5';
+        if (edgeN) ctx.fillRect(px, py, TILE_SIZE, 6);
+        if (edgeS) ctx.fillRect(px, py + TILE_SIZE - 6, TILE_SIZE, 6);
+        if (edgeW) ctx.fillRect(px, py, 6, TILE_SIZE);
+        if (edgeE) ctx.fillRect(px + TILE_SIZE - 6, py, 6, TILE_SIZE);
+        ctx.fillStyle = '#b8a98a';
+        if (edgeN) ctx.fillRect(px, py, TILE_SIZE, 2.5);
+        if (edgeS) ctx.fillRect(px, py + TILE_SIZE - 2.5, TILE_SIZE, 2.5);
+        if (edgeW) ctx.fillRect(px, py, 2.5, TILE_SIZE);
+        if (edgeE) ctx.fillRect(px + TILE_SIZE - 2.5, py, 2.5, TILE_SIZE);
       } else if (t.type === 'plaza') {
         const isRunway = t.name === 'Start- & Landebahn';
-        ctx.fillStyle = isRunway ? '#3b424d' : '#b8b0a2';
+        ctx.fillStyle = isRunway ? '#353c47' : '#cfc7b8';
         ctx.fillRect(px, py, TILE_SIZE, TILE_SIZE);
         if (isRunway) {
-          ctx.fillStyle = '#f1f5f9';
-          ctx.fillRect(px + 6, py + TILE_SIZE * 0.5 - 1.5, 20, 3);
+          ctx.fillStyle = '#f8fafc';
+          ctx.fillRect(px + 5, py + TILE_SIZE * 0.5 - 1.5, 22, 3);
+        } else {
+          // Warm European cobblestone paving blocks
+          ctx.strokeStyle = 'rgba(110, 100, 86, 0.22)';
+          ctx.lineWidth = 1;
+          for (let cy = 0; cy < TILE_SIZE; cy += 8) {
+            ctx.beginPath();
+            ctx.moveTo(px, py + cy);
+            ctx.lineTo(px + TILE_SIZE, py + cy);
+            ctx.stroke();
+          }
+          for (let cx = 0; cx < TILE_SIZE; cx += 8) {
+            ctx.beginPath();
+            ctx.moveTo(px + cx, py);
+            ctx.lineTo(px + cx, py + TILE_SIZE);
+            ctx.stroke();
+          }
         }
       } else if (t.type === 'road' || t.type === 'bridge') {
-        if (t.type === 'bridge') {
-          ctx.fillStyle = '#22729c';
-          ctx.fillRect(px, py, TILE_SIZE, TILE_SIZE);
-          ctx.fillStyle = '#6c7480';
-          ctx.fillRect(px + 2, py + 2, TILE_SIZE - 4, TILE_SIZE - 4);
-        } else {
-          ctx.fillStyle = '#a6a49d';
-          ctx.fillRect(px, py, TILE_SIZE, TILE_SIZE);
-          ctx.fillStyle = '#3b424d';
-          ctx.fillRect(px + 3, py + 3, TILE_SIZE - 6, TILE_SIZE - 6);
-        }
+        const hasN = isRoadLike(x, y - 1);
+        const hasS = isRoadLike(x, y + 1);
+        const hasW = isRoadLike(x - 1, y);
+        const hasE = isRoadLike(x + 1, y);
+        const deg = (hasN ? 1 : 0) + (hasS ? 1 : 0) + (hasW ? 1 : 0) + (hasE ? 1 : 0);
+
+        const curb = 4; // Crisp sidewalk curb ONLY on non-road edges!
+        // 1. Sidewalk / Bridge Deck Base
+        ctx.fillStyle = t.type === 'bridge' ? '#8c949e' : '#c6c2b9';
+        ctx.fillRect(px, py, TILE_SIZE, TILE_SIZE);
+
+        // 2. Continuous Seamless Asphalt extending edge-to-edge on all connected sides!
+        const ax0 = hasW ? px : px + curb;
+        const ax1 = hasE ? px + TILE_SIZE : px + TILE_SIZE - curb;
+        const ay0 = hasN ? py : py + curb;
+        const ay1 = hasS ? py + TILE_SIZE : py + TILE_SIZE - curb;
+
+        ctx.fillStyle = t.type === 'bridge' ? '#49515c' : '#353c47';
+        // Center intersection pad + connected arms (so corners stay crisp sidewalks!)
+        ctx.fillRect(px + curb, py + curb, TILE_SIZE - curb * 2, TILE_SIZE - curb * 2);
+        if (hasW) ctx.fillRect(px, py + curb, curb + 1, TILE_SIZE - curb * 2);
+        if (hasE) ctx.fillRect(px + TILE_SIZE - curb - 1, py + curb, curb + 1, TILE_SIZE - curb * 2);
+        if (hasN) ctx.fillRect(px + curb, py, TILE_SIZE - curb * 2, curb + 1);
+        if (hasS) ctx.fillRect(px + curb, py + TILE_SIZE - curb - 1, TILE_SIZE - curb * 2, curb + 1);
+
+        // Subtle asphalt grain
+        ctx.fillStyle = 'rgba(255,255,255,0.03)';
+        ctx.fillRect(ax0 + (h % 8), ay0 + ((h * 3) % 8), 8, 8);
+
+        // Crisp curb edge highlight on non-connected sides
+        ctx.fillStyle = '#e2dfd7';
+        if (!hasN) ctx.fillRect(px + curb, py + curb - 1, TILE_SIZE - curb * 2, 1);
+        if (!hasS) ctx.fillRect(px + curb, py + TILE_SIZE - curb, TILE_SIZE - curb * 2, 1);
+        if (!hasW) ctx.fillRect(px + curb - 1, py + curb, 1, TILE_SIZE - curb * 2);
+        if (!hasE) ctx.fillRect(px + TILE_SIZE - curb, py + curb, 1, TILE_SIZE - curb * 2);
+
+        // Bike lane strip cleanly along connected direction
         if (t.hasBikeLane) {
-          ctx.fillStyle = '#1b8a7a';
-          ctx.fillRect(px + 3, py + 3, TILE_SIZE - 6, 3.2);
+          ctx.fillStyle = '#1d8a7a';
+          if (hasW || hasE) {
+            ctx.fillRect(ax0, py + curb, ax1 - ax0, 2.5);
+          } else {
+            ctx.fillRect(px + curb, ay0, 2.5, ay1 - ay0);
+          }
         }
+
+        // Bus stop bay marking
         if (t.hasBusStop) {
           ctx.fillStyle = '#facc15';
-          ctx.fillRect(px + 4, py + TILE_SIZE - 6, TILE_SIZE - 8, 3);
+          ctx.fillRect(px + 6, py + TILE_SIZE - curb - 2, TILE_SIZE - 12, 2);
         }
-        if (t.hasCrosswalk) {
-          ctx.fillStyle = 'rgba(248, 250, 252, 0.85)';
-          for (let s = 5; s < TILE_SIZE - 6; s += 5) {
-            ctx.fillRect(px + s, py + 5, 2.5, 5.5);
-            ctx.fillRect(px + s, py + TILE_SIZE - 10.5, 2.5, 5.5);
-          }
-        } else if (t.isRoundabout) {
-          ctx.fillStyle = '#6ba05a';
+
+        // Directional dashed centerline OR clean intersection / roundabout!
+        if (t.isRoundabout) {
+          ctx.fillStyle = '#6ba656';
           ctx.beginPath();
           ctx.arc(px + TILE_SIZE * 0.5, py + TILE_SIZE * 0.5, 6.5, 0, Math.PI * 2);
           ctx.fill();
-        } else {
-          ctx.fillStyle = 'rgba(241, 245, 249, 0.35)';
-          ctx.fillRect(px + TILE_SIZE * 0.5 - 1, py + 12, 2, 8);
+          ctx.strokeStyle = '#d6d3cb';
+          ctx.lineWidth = 1.2;
+          ctx.stroke();
+        } else if (deg <= 2) {
+          ctx.fillStyle = 'rgba(241, 245, 249, 0.58)';
+          if (hasW && hasE && !hasN && !hasS) {
+            ctx.fillRect(px + 4, py + TILE_SIZE * 0.5 - 0.8, 9, 1.6);
+            ctx.fillRect(px + 19, py + TILE_SIZE * 0.5 - 0.8, 9, 1.6);
+          } else if (hasN && hasS && !hasW && !hasE) {
+            ctx.fillRect(px + TILE_SIZE * 0.5 - 0.8, py + 4, 1.6, 9);
+            ctx.fillRect(px + TILE_SIZE * 0.5 - 0.8, py + 19, 1.6, 9);
+          }
+        } else if (t.hasCrosswalk) {
+          // Crisp zebra stripes only on intersection approach edges
+          ctx.fillStyle = 'rgba(248, 250, 252, 0.78)';
+          for (let s = curb + 3; s < TILE_SIZE - curb - 3; s += 4.5) {
+            if (hasN) ctx.fillRect(px + s, py + 1, 2, 4);
+            if (hasS) ctx.fillRect(px + s, py + TILE_SIZE - 5, 2, 4);
+          }
         }
       } else {
-        ctx.fillStyle = '#80847d';
+        ctx.fillStyle = '#8b8e86';
         ctx.fillRect(px, py, TILE_SIZE, TILE_SIZE);
       }
 
@@ -289,6 +424,7 @@ export class CityThreeRenderer {
   private terrainTexture: THREE.CanvasTexture;
   private terrainMesh: THREE.Mesh;
   private riverWaterGroup = new THREE.Group();
+  private waterRippleTex: THREE.CanvasTexture;
 
   private dayFacadeTex: THREE.CanvasTexture;
   private eveningFacadeTex: THREE.CanvasTexture;
@@ -407,6 +543,7 @@ export class CityThreeRenderer {
     this.dayFacadeTex = createFacadeTexture('day');
     this.eveningFacadeTex = createFacadeTexture('evening');
     this.lateNightFacadeTex = createFacadeTexture('late_night');
+    this.waterRippleTex = createWaterRippleTexture();
     this.lampBulbMat = new THREE.MeshBasicMaterial({ color: '#fef08a' });
 
     this.scene.add(this.riverWaterGroup);
@@ -920,16 +1057,20 @@ export class CityThreeRenderer {
       this.buildingRecords.set(b.id, { buildingId: b.id, group: grp, roofObjects, wallMesh });
     }
 
-    // Reflective River Water overlay plane chunks for true specular sky reflections!
+    // Reflective Animated River Water overlay plane chunks for true shimmering sky/sun reflections!
     this.clearGroup(this.riverWaterGroup);
     const riverTiles = world.tiles.filter((t) => t.type === 'river');
     if (riverTiles.length > 0) {
-      const waterGeo = new THREE.PlaneGeometry(TILE_SIZE + 0.5, TILE_SIZE + 0.5);
+      const waterGeo = new THREE.PlaneGeometry(TILE_SIZE + 0.6, TILE_SIZE + 0.6);
       waterGeo.rotateX(-Math.PI / 2);
       const waterMat = new THREE.MeshStandardMaterial({
-        color: world.season === 'winter' ? '#4a7b9d' : '#1d78a6',
-        roughness: 0.1,
-        metalness: 0.45,
+        color: world.season === 'winter' ? '#4a80a4' : '#1b82b5',
+        roughness: 0.08,
+        metalness: 0.58,
+        bumpMap: this.waterRippleTex,
+        bumpScale: 0.9,
+        transparent: true,
+        opacity: 0.86,
       });
       const waterInst = new THREE.InstancedMesh(waterGeo, waterMat, riverTiles.length);
       for (let i = 0; i < riverTiles.length; i++) {
@@ -1529,7 +1670,9 @@ export class CityThreeRenderer {
     this.fireInstanced.instanceMatrix.needsUpdate = true;
     if (this.fireInstanced.instanceColor) this.fireInstanced.instanceColor.needsUpdate = true;
 
-    // 10. Render Active 3D Camera (Perspective OR Blender-style Orthographic!)
+    // 10. Gently animate river water shimmer + render Active 3D Camera!
+    this.waterRippleTex.offset.x = (world.elapsedRealSeconds * 0.04) % 1;
+    this.waterRippleTex.offset.y = (world.elapsedRealSeconds * 0.025) % 1;
     this.syncCamera(cam, projection);
     this.renderer.render(this.scene, this.getActiveCamera());
 
@@ -1691,6 +1834,7 @@ export class CityThreeRenderer {
     this.clearGroup(this.interiorGroup);
     this.clearGroup(this.heliGroup);
     this.envMap.dispose();
+    this.waterRippleTex.dispose();
     this.terrainTexture.dispose();
     this.dayFacadeTex.dispose();
     this.eveningFacadeTex.dispose();

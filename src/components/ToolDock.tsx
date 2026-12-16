@@ -497,7 +497,7 @@ export const ToolDock: React.FC<ToolDockProps> = ({
 
       {/* Main Studio Tool Dock */}
       <div
-        className="pointer-events-auto flex items-center gap-1 bg-[#11151d]/95 border border-[#263040] rounded-2xl px-2 py-1.5 shadow-2xl max-w-full overflow-x-auto sim-scroll"
+        className="pointer-events-auto hud-panel flex items-center gap-1.5 rounded-2xl px-2 py-1.5 max-w-full overflow-x-auto sim-scroll"
         role="toolbar"
         aria-label="God-Mode Werkzeugleiste"
       >
@@ -510,21 +510,21 @@ export const ToolDock: React.FC<ToolDockProps> = ({
             e.currentTarget.blur();
             onSelectTool('inspect');
           }}
-          className={`flex flex-col items-center justify-center px-2 py-1.5 rounded-xl min-w-[50px] transition-colors whitespace-nowrap shrink-0 ${
+          className={`flex flex-col items-center justify-center px-2.5 py-1.5 rounded-xl min-w-[50px] transition-all whitespace-nowrap shrink-0 ${
             activeTool === 'inspect'
-              ? 'bg-[#e0a230] text-[#0c1016] font-semibold'
-              : 'text-[#9aa7ba] hover:text-[#f1f5f9] hover:bg-[#1a2230]'
+              ? 'hud-active font-semibold'
+              : 'text-[#a3b1c4] hover:text-[#f8fafc] hover:bg-white/8'
           }`}
         >
           <MousePointer className="w-4 h-4" />
           <span className="text-[10px] mt-0.5 leading-none">Inspektor</span>
         </button>
 
-        <div className="h-8 w-px bg-[#242e3e] shrink-0" aria-hidden="true" />
+        <div className="h-8 w-px bg-white/10 shrink-0" aria-hidden="true" />
 
         {/* 4-Category Mode Selector */}
         <div
-          className="flex items-center gap-0.5 bg-[#0a0d13] p-0.5 rounded-xl border border-[#1f2735] shrink-0"
+          className="hud-well flex items-center gap-0.5 p-0.5 rounded-xl shrink-0"
           role="tablist"
           aria-label="Werkzeugkategorie"
         >
@@ -572,7 +572,7 @@ export const ToolDock: React.FC<ToolDockProps> = ({
                   ? 'bg-[#65a30d] text-[#0c1206]'
                   : tool.accent === 'rumor'
                     ? 'bg-[#7c4ba8] text-[#ffffff]'
-                    : 'bg-[#e0a230] text-[#0c1016]';
+                    : 'hud-active';
             return (
               <button
                 key={tool.id}

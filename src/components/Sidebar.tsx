@@ -148,7 +148,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
     <aside
       aria-label="Stadtkontrolle und Statistiken"
       data-testid="control-sidebar"
-      className="w-[304px] shrink-0 h-full bg-[#11151d] border-l border-[#232c3b] flex flex-col justify-between overflow-hidden"
+      className="hud-drawer w-[296px] shrink-0 h-full flex flex-col justify-between overflow-hidden"
     >
       {/* Header + 3 Crisp Navigation Tabs */}
       <div className="px-4 pt-3.5 pb-2.5 border-b border-[#202938] space-y-2.5 bg-[#0f131a]">

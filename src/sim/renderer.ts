@@ -253,41 +253,54 @@ function ensureTerrainCache(world: WorldState): HTMLCanvasElement | null {
       }
 
       if (t.type === 'road' || t.type === 'bridge') {
-        if (t.type === 'bridge') {
-          ctx.fillStyle = '#2a6484';
-          ctx.fillRect(px, py, TILE_SIZE, TILE_SIZE);
-          ctx.fillStyle = '#5f6773';
-          ctx.fillRect(px + 2, py + 2, TILE_SIZE - 4, TILE_SIZE - 4);
-        } else {
-          // Crisp sidewalk border + asphalt core
-          ctx.fillStyle = '#8b8a84';
-          ctx.fillRect(px, py, TILE_SIZE, TILE_SIZE);
-          ctx.fillStyle = '#383e48';
-          ctx.fillRect(px + 3, py + 3, TILE_SIZE - 6, TILE_SIZE - 6);
-        }
+        const isRoadLike = (gx: number, gy: number) => {
+          if (gx < 0 || gx >= GRID_W || gy < 0 || gy >= GRID_H) return false;
+          const nt = world.tiles[gy * GRID_W + gx].type;
+          return nt === 'road' || nt === 'bridge';
+        };
+        const hasN = isRoadLike(x, y - 1);
+        const hasS = isRoadLike(x, y + 1);
+        const hasW = isRoadLike(x - 1, y);
+        const hasE = isRoadLike(x + 1, y);
+        const deg = (hasN ? 1 : 0) + (hasS ? 1 : 0) + (hasW ? 1 : 0) + (hasE ? 1 : 0);
+        const curb = 4;
 
-        // Dedicated Bike Lane (Fahrradweg) painted along curb!
+        ctx.fillStyle = t.type === 'bridge' ? '#8c949e' : '#c6c2b9';
+        ctx.fillRect(px, py, TILE_SIZE, TILE_SIZE);
+
+        ctx.fillStyle = t.type === 'bridge' ? '#49515c' : '#353c47';
+        ctx.fillRect(px + curb, py + curb, TILE_SIZE - curb * 2, TILE_SIZE - curb * 2);
+        if (hasW) ctx.fillRect(px, py + curb, curb + 1, TILE_SIZE - curb * 2);
+        if (hasE) ctx.fillRect(px + TILE_SIZE - curb - 1, py + curb, curb + 1, TILE_SIZE - curb * 2);
+        if (hasN) ctx.fillRect(px + curb, py, TILE_SIZE - curb * 2, curb + 1);
+        if (hasS) ctx.fillRect(px + curb, py + TILE_SIZE - curb - 1, TILE_SIZE - curb * 2, curb + 1);
+
         if (t.hasBikeLane) {
-          ctx.fillStyle = '#1f7a6e';
-          ctx.fillRect(px + 3, py + 3, TILE_SIZE - 6, 3.2);
+          ctx.fillStyle = '#1d8a7a';
+          if (hasW || hasE) ctx.fillRect(px, py + curb, TILE_SIZE, 2.5);
+          else ctx.fillRect(px + curb, py, 2.5, TILE_SIZE);
         }
 
-        // Pedestrian Crosswalk (Zebrastreifen)!
-        if (t.hasCrosswalk) {
-          ctx.fillStyle = 'rgba(241, 245, 249, 0.78)';
-          for (let s = 5; s < TILE_SIZE - 6; s += 5) {
-            ctx.fillRect(px + s, py + 5, 2.5, 6);
-            ctx.fillRect(px + s, py + TILE_SIZE - 11, 2.5, 6);
-          }
-        } else if (t.isRoundabout) {
-          ctx.fillStyle = '#5e8850';
+        if (t.isRoundabout) {
+          ctx.fillStyle = '#6ba656';
           ctx.beginPath();
           ctx.arc(px + TILE_SIZE * 0.5, py + TILE_SIZE * 0.5, 6.5, 0, Math.PI * 2);
           ctx.fill();
-        } else {
-          // Subtle dashed road centerline
-          ctx.fillStyle = 'rgba(226, 232, 240, 0.28)';
-          ctx.fillRect(px + TILE_SIZE * 0.5 - 1, py + 12, 2, 8);
+        } else if (deg <= 2) {
+          ctx.fillStyle = 'rgba(241, 245, 249, 0.52)';
+          if (hasW && hasE && !hasN && !hasS) {
+            ctx.fillRect(px + 4, py + TILE_SIZE * 0.5 - 0.8, 9, 1.6);
+            ctx.fillRect(px + 19, py + TILE_SIZE * 0.5 - 0.8, 9, 1.6);
+          } else if (hasN && hasS && !hasW && !hasE) {
+            ctx.fillRect(px + TILE_SIZE * 0.5 - 0.8, py + 4, 1.6, 9);
+            ctx.fillRect(px + TILE_SIZE * 0.5 - 0.8, py + 19, 1.6, 9);
+          }
+        } else if (t.hasCrosswalk) {
+          ctx.fillStyle = 'rgba(248, 250, 252, 0.78)';
+          for (let s = curb + 3; s < TILE_SIZE - curb - 3; s += 4.5) {
+            if (hasN) ctx.fillRect(px + s, py + 1, 2, 4);
+            if (hasS) ctx.fillRect(px + s, py + TILE_SIZE - 5, 2, 4);
+          }
         }
         continue;
       }
