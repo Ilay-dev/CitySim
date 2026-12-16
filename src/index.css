@@ -1,0 +1,74 @@
+@import "tailwindcss";
+
+@theme {
+  --font-sans: "Plus Jakarta Sans", system-ui, -apple-system, sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, monospace;
+}
+
+@layer base {
+  html,
+  body,
+  #root {
+    width: 100%;
+    height: 100%;
+    margin: 0;
+    padding: 0;
+    overflow: hidden;
+    background-color: #0e1116;
+    color: #e6e9ef;
+    font-family: var(--font-sans);
+  }
+}
+
+/* Crisp custom range sliders for the dark urban control deck */
+input[type="range"].sim-slider {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 100%;
+  height: 4px;
+  border-radius: 2px;
+  background: #2b323d;
+  outline: none;
+  cursor: pointer;
+}
+
+input[type="range"].sim-slider::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 14px;
+  height: 14px;
+  border-radius: 3px;
+  background: #e5a93c;
+  border: 1.5px solid #141820;
+  cursor: pointer;
+  transition: transform 120ms ease, background-color 120ms ease;
+}
+
+input[type="range"].sim-slider::-webkit-slider-thumb:hover {
+  transform: scale(1.12);
+  background: #f2be5c;
+}
+
+input[type="range"].sim-slider::-moz-range-thumb {
+  width: 14px;
+  height: 14px;
+  border-radius: 3px;
+  background: #e5a93c;
+  border: 1.5px solid #141820;
+  cursor: pointer;
+}
+
+/* Custom thin dark scrollbar for sidebar */
+.sim-scroll::-webkit-scrollbar {
+  width: 5px;
+}
+.sim-scroll::-webkit-scrollbar-track {
+  background: transparent;
+}
+.sim-scroll::-webkit-scrollbar-thumb {
+  background: #2b323d;
+  border-radius: 3px;
+}
+.sim-scroll::-webkit-scrollbar-thumb:hover {
+  background: #3d4656;
+}

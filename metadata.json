@@ -1,0 +1,6 @@
+{
+  "name": "City God-Mode Sandbox",
+  "description": "Interaktive 2D-Top-Down-Stadtsimulations-Sandbox mit Verkehr, Wirtschaft, Stromnetz, Einsatzkräften und Gerüchte-Verbreitung.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
