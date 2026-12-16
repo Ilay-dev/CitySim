@@ -1119,7 +1119,7 @@ export default function App() {
             {/* Bottom-Right View Mode (3D Three.js / Ortho / 2D), Tilt & Deep-Zoom Pill */}
             <div
               data-testid="zoom-pill"
-              className="pointer-events-auto hud-panel absolute bottom-3 right-3 z-20 flex items-center gap-1 rounded-2xl p-1.5"
+              className="pointer-events-auto hud-panel absolute bottom-20 right-3 2xl:bottom-3 z-20 flex items-center gap-1 rounded-2xl p-1.5"
               role="group"
               aria-label="Ansicht und Zoom"
             >

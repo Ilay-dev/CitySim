@@ -527,6 +527,7 @@ export class CityThreeRenderer {
     const skirtMat = new THREE.MeshStandardMaterial({ color: '#6b9454', roughness: 0.92, metalness: 0.0 });
     const skirtMesh = new THREE.Mesh(skirtGeo, skirtMat);
     skirtMesh.position.set(WORLD_W * 0.5, -0.7, WORLD_H * 0.5);
+    skirtMesh.name = 'horizon_skirt';
     this.scene.add(skirtMesh);
 
     this.terrainCanvas = document.createElement('canvas');
@@ -1737,8 +1738,11 @@ export class CityThreeRenderer {
     if (xRayOn !== this.lastUndergroundActive) {
       this.lastUndergroundActive = xRayOn;
       groundMat.transparent = xRayOn;
-      groundMat.opacity = xRayOn ? 0.28 : 1.0;
+      groundMat.opacity = xRayOn ? 0.22 : 1.0;
+      groundMat.depthWrite = !xRayOn;
       groundMat.needsUpdate = true;
+      const skirt = this.scene.getObjectByName('horizon_skirt');
+      if (skirt) skirt.visible = !xRayOn;
       this.clearGroup(this.undergroundGroup);
       if (xRayOn) {
         // 3D U-Bahn tunnels at y = -16
