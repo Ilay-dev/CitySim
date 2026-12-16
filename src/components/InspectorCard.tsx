@@ -24,7 +24,9 @@ import { SimIcon } from './SimIcon';
 interface InspectorCardProps {
   snapshot: InspectorSnapshot | null;
   following: boolean;
+  povActive: boolean;
   onToggleFollow: () => void;
+  onTogglePov: () => void;
   onSelectCitizen: (citizenId: string) => void;
   onCitizenGodAction: (citizenId: string, action: CitizenGodAction) => void;
   onClose: () => void;
@@ -98,7 +100,9 @@ const CITIZEN_GOD_BUTTONS: {
 export const InspectorCard: React.FC<InspectorCardProps> = ({
   snapshot,
   following,
+  povActive,
   onToggleFollow,
+  onTogglePov,
   onSelectCitizen,
   onCitizenGodAction,
   onClose,
@@ -347,22 +351,39 @@ export const InspectorCard: React.FC<InspectorCardProps> = ({
         </div>
       )}
 
-      {/* Follow Toggle */}
+      {/* Follow & #15 Ego-POV Ride-Along Camera Toggles */}
       {snapshot.followable && (
-        <button
-          type="button"
-          onClick={onToggleFollow}
-          aria-pressed={following}
-          data-testid="follow-toggle"
-          className={`w-full py-2 px-3 rounded-xl text-xs font-medium transition-colors flex items-center justify-center gap-1.5 whitespace-nowrap ${
-            following
-              ? 'bg-[#e0a230] text-[#0c1016] font-semibold'
-              : 'bg-[#1a2230] hover:bg-[#242f42] text-[#eef2f7] border border-[#2d3a4f]'
-          }`}
-        >
-          <Crosshair className="w-3.5 h-3.5" />
-          <span>{following ? 'Kamera folgt (Beenden)' : 'Mit Kamera folgen'}</span>
-        </button>
+        <div className="grid grid-cols-2 gap-1.5">
+          <button
+            type="button"
+            onClick={onToggleFollow}
+            aria-pressed={following}
+            data-testid="follow-toggle"
+            className={`py-2 px-2.5 rounded-xl text-xs font-medium transition-all flex items-center justify-center gap-1.5 whitespace-nowrap ${
+              following
+                ? 'hud-active font-semibold'
+                : 'bg-[#1a2230] hover:bg-[#242f42] text-[#eef2f7] border border-[#2d3a4f]'
+            }`}
+          >
+            <Crosshair className="w-3.5 h-3.5" />
+            <span>{following ? 'Folgt' : 'Folgen'}</span>
+          </button>
+          <button
+            type="button"
+            onClick={onTogglePov}
+            aria-pressed={povActive}
+            data-testid="pov-toggle"
+            title="Ego-Perspektive / Mitfahr-Kamera im 3D-Modus"
+            className={`py-2 px-2.5 rounded-xl text-xs font-medium transition-all flex items-center justify-center gap-1.5 whitespace-nowrap ${
+              povActive
+                ? 'hud-active font-semibold'
+                : 'bg-[#1a2230] hover:bg-[#242f42] text-[#eef2f7] border border-[#2d3a4f]'
+            }`}
+          >
+            <Car className="w-3.5 h-3.5" />
+            <span>{povActive ? 'POV Aus' : 'Mitfahren (POV)'}</span>
+          </button>
+        </div>
       )}
     </div>
   );

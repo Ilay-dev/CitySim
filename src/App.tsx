@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Box, Compass, Eye, Minus, Plus } from 'lucide-react';
+import { Box, Compass, Eye, Layers, Minus, Plus } from 'lucide-react';
 import { generateCity } from './sim/cityGenerator';
 import { generateNewspaperEdition } from './sim/newspaper';
 import {
@@ -9,6 +9,7 @@ import {
   getInspectorSnapshot,
   recalculatePowerGrid,
   recordHistoryPoint,
+  resolveActiveStrike,
   runMayorElection,
   stepWorld,
   triggerCityEvent,
@@ -234,6 +235,8 @@ export default function App() {
   const overlayRef = useRef<OverlayMode>('normal');
   const rumorRef = useRef<RumorType>('park_party');
   const viewModeRef = useRef<ViewMode>('perspective');
+  const undergroundXRayRef = useRef<boolean>(false);
+  const povActiveRef = useRef<boolean>(false);
   const keysPressedRef = useRef<Set<string>>(new Set());
 
   const dragRef = useRef<{
@@ -263,6 +266,8 @@ export default function App() {
   const [tool, setTool] = useState<ToolMode>('inspect');
   const [activeRumor, setActiveRumor] = useState<RumorType>('park_party');
   const [viewMode, setViewMode] = useState<ViewMode>('perspective');
+  const [undergroundXRay, setUndergroundXRay] = useState<boolean>(false);
+  const [povActive, setPovActive] = useState<boolean>(false);
   const [tiltDisplay, setTiltDisplay] = useState<number>(0.58);
   const [muted, setMuted] = useState<boolean>(false);
   const [sidebarOpen, setSidebarOpen] = useState<boolean>(true);
@@ -557,10 +562,34 @@ export default function App() {
     }
   }, []);
 
+  const handleTogglePov = useCallback(() => {
+    povActiveRef.current = !povActiveRef.current;
+    setPovActive(povActiveRef.current);
+    if (povActiveRef.current) {
+      viewModeRef.current = 'perspective';
+      setViewMode('perspective');
+      followingRef.current = true;
+      setFollowing(true);
+    }
+    soundEngine.play('click');
+  }, []);
+
+  const handleToggleUndergroundXRay = useCallback(() => {
+    undergroundXRayRef.current = !undergroundXRayRef.current;
+    setUndergroundXRay(undergroundXRayRef.current);
+    soundEngine.play('click');
+  }, []);
+
+  const handleResolveStrike = useCallback(() => {
+    if (resolveActiveStrike(worldRef.current)) syncHudNow();
+  }, [syncHudNow]);
+
   const handleCloseInspector = useCallback(() => {
     selectedRef.current = null;
     followingRef.current = false;
+    povActiveRef.current = false;
     setFollowing(false);
+    setPovActive(false);
     setInspector(null);
   }, []);
 
@@ -754,6 +783,8 @@ export default function App() {
             {
               camera: cameraRef.current,
               projection: viewModeRef.current,
+              undergroundXRay: undergroundXRayRef.current,
+              povTarget: povActiveRef.current ? selectedRef.current : null,
               overlay: overlayRef.current,
               selection: selectedRef.current,
               activeTool: toolRef.current,
@@ -1043,11 +1074,13 @@ export default function App() {
               onToggleSidebar={handleToggleSidebar}
             />
 
-            {/* Floating Live Inspector Card (incl. Individual Citizen God-Mode Actions) */}
+            {/* Floating Live Inspector Card (incl. Individual Citizen God-Mode Actions & #15 POV Ride-Along!) */}
             <InspectorCard
               snapshot={inspector}
               following={following}
+              povActive={povActive}
               onToggleFollow={handleToggleFollow}
+              onTogglePov={handleTogglePov}
               onSelectCitizen={handleSelectCitizen}
               onCitizenGodAction={handleCitizenGodAction}
               onClose={handleCloseInspector}
@@ -1124,22 +1157,42 @@ export default function App() {
               </div>
 
               {(viewMode === 'perspective' || viewMode === 'orthographic') && (
-                <label
-                  className="hidden sm:flex items-center gap-1 px-1.5 text-[10px] font-mono text-[#9aa7ba]"
-                  title="Neigungswinkel (oder Mausrad / Shift+Ziehen)"
-                >
-                  <span>Neig.</span>
-                  <input
-                    type="range"
-                    min={0.05}
-                    max={1}
-                    step={0.02}
-                    value={tiltDisplay}
-                    onChange={(e) => handleChangeTilt(Number(e.target.value))}
-                    className="w-12 accent-[#e0a230] cursor-pointer"
-                    aria-label="Kameraneigung"
-                  />
-                </label>
+                <>
+                  <button
+                    type="button"
+                    data-testid="xray-toggle"
+                    onClick={(e) => {
+                      e.currentTarget.blur();
+                      handleToggleUndergroundXRay();
+                    }}
+                    aria-pressed={undergroundXRay}
+                    title="Untergrund-Ansicht (3D X-Ray): Zeigt U-Bahn-Tunnel, Züge, Abwasserrohre & Erdkabel"
+                    className={`px-2 py-1 rounded-lg text-[11px] font-mono font-semibold flex items-center gap-1 transition-all whitespace-nowrap ${
+                      undergroundXRay
+                        ? 'bg-[#0ea5e9] text-[#082f49]'
+                        : 'text-[#a3b1c4] hover:text-[#f8fafc] hover:bg-white/8'
+                    }`}
+                  >
+                    <Layers className="w-3 h-3" />
+                    <span>X-Ray</span>
+                  </button>
+                  <label
+                    className="hidden sm:flex items-center gap-1 px-1.5 text-[10px] font-mono text-[#9aa7ba]"
+                    title="Neigungswinkel (oder Mausrad / Shift+Ziehen)"
+                  >
+                    <span>Neig.</span>
+                    <input
+                      type="range"
+                      min={0.05}
+                      max={1}
+                      step={0.02}
+                      value={tiltDisplay}
+                      onChange={(e) => handleChangeTilt(Number(e.target.value))}
+                      className="w-12 accent-[#e0a230] cursor-pointer"
+                      aria-label="Kameraneigung"
+                    />
+                  </label>
+                </>
               )}
 
               {Math.abs(rotationDeg) >= 2 && (
@@ -1223,6 +1276,7 @@ export default function App() {
           onResetSettings={handleResetSettings}
           onTriggerCityEvent={handleTriggerCityEvent}
           onTriggerElection={handleTriggerElection}
+          onResolveStrike={handleResolveStrike}
           onOpenNewspaper={handleOpenNewspaper}
           onNewCity={handleNewCity}
           onJumpToTile={handleJumpToTile}

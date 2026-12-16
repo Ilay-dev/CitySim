@@ -627,7 +627,7 @@ export function recalculatePowerGrid(world: WorldState): void {
     b.fire = maxFire;
   }
 
-  world.powerCapacityMW = Math.round(totalCapacity);
+  world.powerCapacityMW = Math.round(totalCapacity * (world.research?.fusionGridUnlocked ? 1.2 : 1));
   world.powerDemandMW = Math.round(totalCityDemand);
   world.powerUsagePct = totalCapacity > 0 ? Math.min(150, Math.round((totalCityDemand / totalCapacity) * 100)) : 100;
   world.blackoutTiles = blackoutCount;
@@ -2499,6 +2499,16 @@ function enRouteShortActivity(activity: Citizen['activity'], fallback: string): 
       return 'Auf dem Weg zur Beerdigung';
     case 'bus_wait':
       return 'Auf dem Weg zur Bushaltestelle';
+    case 'wedding':
+      return 'Auf dem Weg zur Hochzeit';
+    case 'dog_walk':
+      return 'Geht mit Hund Gassi';
+    case 'stadium_match':
+      return 'Auf dem Weg ins Stadion';
+    case 'university_study':
+      return 'Auf dem Weg zur Uni';
+    case 'court_trial':
+      return 'Auf dem Weg zum Gericht';
     case 'gym':
       return 'Auf dem Weg ins Gym';
     case 'casino':
@@ -3056,6 +3066,13 @@ export function updateCitizens(world: WorldState, dt: number): void {
       }
     }
 
+    // Dog Walk in Park / Pet Adoption from Animal Shelter!
+    if (c.hasDog && parks.length > 0 && Math.random() < 0.08) {
+      const pk = parks[Math.floor(Math.random() * parks.length)];
+      routeCitizenToDestination(world, c, { x: pk.x, y: pk.y }, pk.name, 'dog_walk', 'Gassi mit Hund', 'Spaziergang mit dem Hund im Park!', 'tree');
+      continue;
+    }
+
     // Leisure / Weekend / Errand choices: Car Dealership, Casino, Gym, Shopping, Café, Socializing, Park!
     const roll = Math.random();
     if (c.ageGroup === 'adult' && !c.ownedVehicleId && dealerships.length > 0 && c.money >= 2600 && roll < 0.14) {
@@ -3398,15 +3415,140 @@ export function stepWorld(world: WorldState, rawDt: number): void {
       }
     }
 
-    // Couples relationship progression & pregnancy probability!
+    // Couples relationship progression, Weddings (#17), Divorces (#17) & Pregnancy!
     for (const c of world.citizens) {
       if (c.partnerId && c.ageGroup === 'adult') {
         c.relationshipDays++;
-        if (c.relationshipDays >= 3 && c.pregnantTimer <= 0 && c.childIds.length < 2 && Math.random() < 0.08) {
+        const partner = world.citizens.find((p) => p.id === c.partnerId);
+        if (partner && !c.married && c.relationshipDays >= 5 && c.happiness >= 68 && Math.random() < 0.14) {
+          c.married = true;
+          partner.married = true;
+          world.weddingsCount++;
+          c.happiness = Math.min(100, c.happiness + 18);
+          partner.happiness = Math.min(100, partner.happiness + 18);
+          c.thought = `Frisch verheiratet mit ${partner.name}!`;
+          c.thoughtIcon = 'heart';
+          spawnParticle(world, 'confetti', c.x, c.y - 12, 0, -25, 5, 1.5, '#f472b6');
+          pushEvent(world, `Hochzeit: ${c.name} & ${partner.name} haben geheiratet!`, 'positive', Math.floor(c.x / TILE_SIZE), Math.floor(c.y / TILE_SIZE));
+        } else if (partner && c.married && c.happiness < 28 && c.money < 400 && Math.random() < 0.08) {
+          c.partnerId = null;
+          partner.partnerId = null;
+          c.married = false;
+          partner.married = false;
+          world.divorcesCount++;
+          c.thought = `Scheidung von ${partner.name}...`;
+          pushEvent(world, `Scheidung: ${c.name} & ${partner.name} gehen getrennte Wege.`, 'info');
+        } else if (c.relationshipDays >= 3 && c.pregnantTimer <= 0 && c.childIds.length < 2 && Math.random() < 0.08) {
           c.pregnantTimer = 42;
           c.thought = 'Freudige Nachricht: Nachwuchs unterwegs!';
           c.thoughtIcon = 'baby';
         }
+      }
+    }
+
+    // #3 University Research Progression
+    const uniCount = world.buildings.filter((b) => b.type === 'university' && b.powered).length;
+    if (uniCount > 0) {
+      world.research.points += uniCount * 8;
+      if (world.research.points >= 30 && !world.research.fusionGridUnlocked) {
+        world.research.fusionGridUnlocked = true;
+        recalculatePowerGrid(world);
+        pushEvent(world, 'Uni-Forschung: Fusions-Netz freigeschaltet (+20% Stromkapazität)!', 'positive');
+      }
+      if (world.research.points >= 65 && !world.research.eMobilityUnlocked) {
+        world.research.eMobilityUnlocked = true;
+        pushEvent(world, 'Uni-Forschung: E-Mobilität freigeschaltet (-30% Stadtlärm)!', 'positive');
+      }
+      if (world.research.points >= 100 && !world.research.medBreakthroughUnlocked) {
+        world.research.medBreakthroughUnlocked = true;
+        pushEvent(world, 'Uni-Forschung: Medizin-Durchbruch freigeschaltet (schnellere Heilung)!', 'positive');
+      }
+    }
+
+    // #8 Real Estate Market & Gentrification
+    const wealthy = world.citizens.find((c) => c.money >= 8500 && c.ownedBusinessIds.length < 4);
+    const stdRes = world.buildings.find((b) => b.type === 'residential' && b.tier === 'standard' && !b.ownerCitizenId);
+    if (wealthy && stdRes && Math.random() < 0.28) {
+      wealthy.money -= 4200;
+      stdRes.ownerCitizenId = wealthy.id;
+      stdRes.tier = 'luxus';
+      stdRes.rent = Math.round(stdRes.rent * 1.32);
+      stdRes.condition = 100;
+      wealthy.ownedBusinessIds.push(stdRes.id);
+      world.gentrifiedCount++;
+      pushEvent(world, `Gentrifizierung: ${wealthy.name} saniert ${stdRes.name} zum Luxus-Objekt (+32% Miete).`, 'warning', stdRes.x, stdRes.y);
+    }
+
+    // #9 Courthouse Trials & Verdicts
+    const court = world.buildings.find((b) => b.type === 'courthouse');
+    const accused = world.citizens.find((c) => c.wantedLevel >= 2 && c.prisonTimer <= 0);
+    if (court && accused) {
+      world.trialsCount++;
+      accused.wantedLevel = 0;
+      if (Math.random() < 0.55) {
+        accused.prisonTimer = 60;
+        pushEvent(world, `Amtsgericht verurteilt ${accused.name} zu Haftstrafe in der JVA.`, 'info', court.x, court.y);
+      } else {
+        const fine = Math.min(accused.money, 450);
+        accused.money -= fine;
+        world.treasury += fine;
+        pushEvent(world, `Amtsgericht: Bewährungsstrafe & ${fine} € Bußgeld für ${accused.name}.`, 'info', court.x, court.y);
+      }
+    }
+
+    // #5 Weekend Stadium Football Match & #7 Wednesday/Saturday Weekly Market!
+    const wd = (world.day - 1) % 7;
+    if ((wd === 5 || wd === 6) && !world.activeCityEvent) {
+      const stadium = world.buildings.find((b) => b.type === 'stadium');
+      if (stadium) {
+        world.activeCityEvent = {
+          id: `ev-${world.nextId++}`,
+          type: 'football_match',
+          title: 'Bundesliga-Derby im Stadion!',
+          description: 'Tausende Fans strömen ins Metropol-Stadion – Jubel & Verkehrsansturm!',
+          tileX: stadium.x,
+          tileY: stadium.y,
+          duration: 50,
+          remaining: 50,
+        };
+        pushEvent(world, 'Live-Fußballspiel im Metropol-Stadion gestartet!', 'positive', stadium.x, stadium.y);
+      }
+    } else if ((wd === 2 || wd === 5) && !world.activeCityEvent) {
+      const plaza = world.tiles.find((t) => t.type === 'plaza' && !t.isCourtyard);
+      if (plaza) {
+        world.activeCityEvent = {
+          id: `ev-${world.nextId++}`,
+          type: 'weekly_market',
+          title: 'Wochenmarkt & Foodtrucks',
+          description: 'Frische Produkte aus dem Umland und Streetfood am Marienplatz!',
+          tileX: plaza.x,
+          tileY: plaza.y,
+          duration: 45,
+          remaining: 45,
+        };
+        pushEvent(world, 'Wochenmarkt & Foodtrucks am Marienplatz eröffnet!', 'positive', plaza.x, plaza.y);
+      }
+    }
+
+    // #16 Occasional Union Strike when happiness < 54
+    if (world.activeStrike === 'none' && Math.random() < 0.14) {
+      const avgH = world.citizens.reduce((s, c) => s + c.happiness, 0) / Math.max(1, world.citizens.length);
+      if (avgH < 56) {
+        const types: ('transit' | 'garbage' | 'utilities')[] = ['transit', 'garbage', 'utilities'];
+        world.activeStrike = types[Math.floor(Math.random() * types.length)];
+        world.strikeTimer = 75;
+        pushEvent(world, `Gewerkschaftsstreik (${world.activeStrike === 'transit' ? 'ÖPNV' : world.activeStrike === 'garbage' ? 'Müllabfuhr' : 'Stadtwerke'})! Kann in der Seitenleiste beigelegt werden.`, 'alert');
+      }
+    }
+
+    // #11 Pet Adoption from Animal Shelter
+    if (world.buildings.some((b) => b.type === 'animal_shelter')) {
+      const adopter = world.citizens.find((c) => !c.hasDog && c.ageGroup === 'adult' && c.happiness >= 55);
+      if (adopter && Math.random() < 0.35) {
+        adopter.hasDog = true;
+        adopter.dogColor = '#a16207';
+        adopter.happiness = Math.min(100, adopter.happiness + 10);
+        adopter.thought = 'Einen süßen Hund aus dem Tierheim adoptiert!';
       }
     }
 
@@ -3500,6 +3642,7 @@ export function stepWorld(world: WorldState, rawDt: number): void {
   updateIncidentsAndEmergency(world, stepDt);
   updateTraffic(world, stepDt);
   updateHelicopters(world, stepDt);
+  updateNewCitySystems(world, stepDt);
   updateCitizens(world, stepDt);
   updateParticles(world, realDt);
 
@@ -3510,15 +3653,130 @@ export function stepWorld(world: WorldState, rawDt: number): void {
   }
 }
 
-/** Rescue Helicopters (ADAC / Christoph) flying directly to medical emergencies & accidents! */
+/** Exported helper to resolve an active union strike from Sidebar UI */
+export function resolveActiveStrike(world: WorldState): boolean {
+  if (world.activeStrike === 'none') return false;
+  world.treasury = Math.max(0, world.treasury - 3500);
+  world.activeStrike = 'none';
+  world.strikeTimer = 0;
+  for (const c of world.citizens) c.happiness = Math.min(100, c.happiness + 6);
+  pushSound(world, 'coin');
+  pushEvent(world, 'Tarifeinigung erzielt! Der Gewerkschaftsstreik ist beendet (-3.500 €).', 'positive');
+  return true;
+}
+
+/** Spawns a moving 3D Tornado disaster (#10) */
+export function spawnTornado(world: WorldState, wx: number, wy: number): void {
+  const ang = Math.random() * Math.PI * 2;
+  world.tornado = {
+    active: true,
+    x: wx,
+    y: wy,
+    vx: Math.cos(ang) * 58,
+    vy: Math.sin(ang) * 58,
+    remaining: 24,
+    radius: TILE_SIZE * 2.8,
+  };
+  pushSound(world, 'thunder');
+  pushEvent(world, 'TORNADO-WARNUNG! Wirbelsturm zieht über die Stadt!', 'alert', Math.floor(wx / TILE_SIZE), Math.floor(wy / TILE_SIZE));
+}
+
+/** Advances #1 Garbage, #2 Winter Snow/Heatwave Wildfires, #10 Tornado, #16 Strike timer & #19 Construction Cranes */
+function updateNewCitySystems(world: WorldState, dt: number): void {
+  // #19 Building Construction Phases (newly built buildings grow from 0.08 -> 1.0 with 3D crane!)
+  for (const b of world.buildings) {
+    if (b.constructionProgress < 1) {
+      b.constructionProgress = Math.min(1, b.constructionProgress + dt * 0.075);
+    }
+  }
+
+  // #16 Strike countdown
+  if (world.activeStrike !== 'none') {
+    world.strikeTimer -= dt;
+    if (world.strikeTimer <= 0) {
+      world.activeStrike = 'none';
+      pushEvent(world, 'Der Gewerkschaftsstreik wurde beendet.', 'info');
+    }
+  }
+
+  // #1 Garbage accumulation & collection by Garbage Trucks
+  const hasRecycling = world.buildings.some((b) => b.type === 'recycling_center');
+  const accumRate = (world.activeStrike === 'garbage' ? 2.4 : hasRecycling ? 0.28 : 0.65) * dt;
+  for (let i = 0; i < world.buildings.length; i += 4) {
+    const b = world.buildings[i];
+    const t = world.tiles[tileIndex(b.x, b.y)];
+    t.garbageLevel = Math.min(100, (t.garbageLevel ?? 0) + accumRate);
+  }
+  for (const v of world.vehicles) {
+    if (v.kind === 'garbage_truck' && world.activeStrike !== 'garbage') {
+      const vx = Math.floor(v.x / TILE_SIZE);
+      const vy = Math.floor(v.y / TILE_SIZE);
+      for (let dy = -2; dy <= 2; dy++) {
+        for (let dx = -2; dx <= 2; dx++) {
+          const nt = getTile(world, vx + dx, vy + dy);
+          if (nt && (nt.garbageLevel ?? 0) > 0) nt.garbageLevel = Math.max(0, (nt.garbageLevel ?? 0) - 35);
+        }
+      }
+    } else if (v.kind === 'snowplow') {
+      if (world.season === 'winter' || world.weather === 'snow') {
+        if (v.state === 'parked') v.state = 'driving';
+        const vx = Math.floor(v.x / TILE_SIZE);
+        const vy = Math.floor(v.y / TILE_SIZE);
+        const nt = getTile(world, vx, vy);
+        if (nt) nt.snowDepth = 0;
+      } else {
+        v.state = 'parked';
+      }
+    }
+  }
+
+  // #6 Heatwave Wildfires in Forests!
+  if (world.weather === 'heatwave' && Math.random() < dt * 0.04) {
+    const forest = world.tiles.find((t) => t.type === 'forest' && t.fire === 0);
+    if (forest) {
+      createIncident(world, 'fire', forest.x, forest.y);
+      pushEvent(world, 'Waldbrand durch Hitzewelle! Löschhubschrauber wird alarmiert!', 'alert', forest.x, forest.y);
+    }
+  }
+
+  // #10 Active Tornado Movement & Damage
+  if (world.tornado && world.tornado.active) {
+    const tor = world.tornado;
+    tor.remaining -= dt;
+    tor.x = Math.max(TILE_SIZE * 2, Math.min((GRID_W - 2) * TILE_SIZE, tor.x + tor.vx * dt));
+    tor.y = Math.max(TILE_SIZE * 2, Math.min((GRID_H - 2) * TILE_SIZE, tor.y + tor.vy * dt));
+    const tx = Math.floor(tor.x / TILE_SIZE);
+    const ty = Math.floor(tor.y / TILE_SIZE);
+    const t = getTile(world, tx, ty);
+    if (t) {
+      t.condition = Math.max(15, t.condition - 18 * dt);
+      if (t.type === 'forest' && Math.random() < dt * 1.5) {
+        t.type = 'grass';
+        world.terrainDirty = true;
+      }
+    }
+    if (Math.random() < 0.7) {
+      spawnParticle(world, 'smoke', tor.x + (Math.random() - 0.5) * 28, tor.y + (Math.random() - 0.5) * 28, (Math.random() - 0.5) * 40, -35, 8, 1.1, '#94a3b8');
+    }
+    if (tor.remaining <= 0) {
+      world.tornado = null;
+      pushEvent(world, 'Der Tornado hat sich aufgelöst.', 'info');
+    }
+  }
+}
+
+/** Rescue Helicopters (ADAC / Christoph) & Firefighting Helicopters (Löschhubschrauber)! */
 function updateHelicopters(world: WorldState, dt: number): void {
   for (const h of world.helicopters) {
+    const isFireHeli = h.kind === 'firefighting';
     if (h.phase === 'idle') {
       h.altitude = Math.max(0, h.altitude - dt * 0.6);
       const urgent = world.incidents.find(
         (inc) =>
           !inc.resolved &&
-          (inc.type === 'medical' || inc.type === 'accident' || inc.type === 'meltdown') &&
+          (isFireHeli
+            ? inc.type === 'fire'
+            : inc.type === 'medical' || inc.type === 'accident' || inc.type === 'meltdown') &&
           !world.helicopters.some((other) => other.assignedIncidentId === inc.id)
       );
       if (urgent) {
@@ -3526,7 +3784,13 @@ function updateHelicopters(world: WorldState, dt: number): void {
         h.targetTile = { x: urgent.tileX, y: urgent.tileY };
         h.phase = 'flying_to';
         h.timer = 0;
-        pushEvent(world, 'Rettungshelikopter (Christoph) hebt zum Notfalleinsatz ab!', 'info', urgent.tileX, urgent.tileY);
+        pushEvent(
+          world,
+          isFireHeli ? 'Löschhubschrauber startet zum Brandherd!' : 'Rettungshelikopter (Christoph) hebt zum Notfalleinsatz ab!',
+          'info',
+          urgent.tileX,
+          urgent.tileY
+        );
       }
       continue;
     }
@@ -3552,12 +3816,18 @@ function updateHelicopters(world: WorldState, dt: number): void {
     } else if (h.phase === 'hovering') {
       h.altitude = Math.max(0.28, h.altitude - dt * 0.4);
       h.timer -= dt;
+      if (isFireHeli && Math.random() < 0.65) {
+        spawnParticle(world, 'water', h.x + (Math.random() - 0.5) * 14, h.y + (Math.random() - 0.5) * 14, 0, 22, 5, 0.8, '#38bdf8');
+      }
       if (h.timer <= 0) {
         if (h.assignedIncidentId) {
           const inc = world.incidents.find((x) => x.id === h.assignedIncidentId);
           if (inc && !inc.resolved) {
             inc.resolved = true;
-            if (inc.patientCitizenId) {
+            if (isFireHeli) {
+              const ft = getTile(world, inc.tileX, inc.tileY);
+              if (ft) ft.fire = 0;
+            } else if (inc.patientCitizenId) {
               const pat = world.citizens.find((c) => c.id === inc.patientCitizenId);
               if (pat) {
                 pat.illness = 'none';
@@ -3786,7 +4056,7 @@ function mergeOrCreateBuildingAt(
     stock: 90,
     parkingCapacity: bType === 'parking_garage' ? 28 : 0,
     parkedCount: 0,
-    constructionProgress: 1,
+    constructionProgress: 0.08, // Starts as active construction site with 3D crane (#19)!
     occupantIds: [],
   };
   world.buildings.push(newB);
@@ -3932,6 +4202,10 @@ export function applyGodTool(
     pushSound(world, 'water');
     return { acted: true };
   }
+  if (tool === 'tornado') {
+    spawnTornado(world, worldX, worldY);
+    return { acted: true };
+  }
   if (tool === 'bus_stop') {
     if (tile.type !== 'road') return { acted: false };
     tile.hasBusStop = !tile.hasBusStop;
@@ -3951,9 +4225,18 @@ export function applyGodTool(
     pushSound(world, 'build');
     return { acted: true };
   }
-  if (tool === 'cemetery' || tool === 'animal_farm') {
-    const fw = tool === 'cemetery' ? 3 : 2;
-    const fh = 2;
+  if (
+    tool === 'cemetery' ||
+    tool === 'animal_farm' ||
+    tool === 'recycling_center' ||
+    tool === 'university' ||
+    tool === 'stadium' ||
+    tool === 'courthouse' ||
+    tool === 'animal_shelter' ||
+    tool === 'outdoor_pool'
+  ) {
+    const fw = tool === 'stadium' ? 4 : tool === 'cemetery' || tool === 'university' || tool === 'outdoor_pool' ? 3 : 2;
+    const fh = tool === 'stadium' ? 3 : tool === 'animal_shelter' ? 1 : 2;
     const cells: GridPoint[] = [];
     for (let dy = 0; dy < fh; dy++) {
       for (let dx = 0; dx < fw; dx++) {
@@ -3981,12 +4264,30 @@ export function applyGodTool(
       cells,
       courtyardCells: [],
       shape: 'rect',
-      roofStyle: tool === 'cemetery' ? 'cemetery_chapel' : 'farm_barn',
-      roofColor: tool === 'cemetery' ? '#4b5e4c' : '#9a3412',
+      roofStyle:
+        tool === 'cemetery'
+          ? 'cemetery_chapel'
+          : tool === 'stadium'
+            ? 'stadium_bowl'
+            : tool === 'university'
+              ? 'university_dome'
+              : tool === 'outdoor_pool'
+                ? 'pool_deck'
+                : 'farm_barn',
+      roofColor:
+        tool === 'cemetery'
+          ? '#4b5e4c'
+          : tool === 'stadium'
+            ? '#e2e8f0'
+            : tool === 'university'
+              ? '#92400e'
+              : tool === 'outdoor_pool'
+                ? '#0284c7'
+                : '#64748b',
       facadeColor: '#d6d3d1',
-      height: tool === 'cemetery' ? 1.1 : 1.5,
+      height: tool === 'stadium' || tool === 'university' ? 2.8 : tool === 'courthouse' ? 2.4 : 1.4,
       tier: 'standard',
-      landValue: tool === 'cemetery' ? 58 : 48,
+      landValue: tool === 'stadium' || tool === 'university' ? 76 : 58,
       rent: 0,
       condition: 98,
       powered: true,
@@ -3996,7 +4297,7 @@ export function applyGodTool(
       stock: 100,
       parkingCapacity: 0,
       parkedCount: 0,
-      constructionProgress: 1,
+      constructionProgress: 0.08,
       occupantIds: [],
     };
     for (const c of cells) {
@@ -4226,6 +4527,14 @@ export function computeCityStats(world: WorldState): CityStats {
     cemeteryCount,
     gravesCount: world.graves.length,
     foodSupplyPct: Math.min(100, Math.round(((farmFoodSources + world.tiles.filter((t) => t.type === 'crop_field').length * 0.4) / Math.max(40, pop * 0.7)) * 100)),
+    avgGarbage: Math.round(
+      world.buildings.reduce((sum, b) => sum + (world.tiles[tileIndex(b.x, b.y)].garbageLevel ?? 0), 0) /
+        Math.max(1, world.buildings.length)
+    ),
+    activeStrike: world.activeStrike,
+    researchPoints: world.research.points,
+    dogsCount: world.citizens.filter((c) => c.hasDog).length,
+    weddingsCount: world.weddingsCount,
     activeVehicles: world.vehicles.length,
     drivingVehicles: world.vehicles.filter((v) => v.state !== 'parked').length,
     activeIncidents: activeIncidents.length,
@@ -4273,6 +4582,8 @@ const VEHICLE_KIND_DE: Record<VehicleKind, string> = {
   utility_truck: 'Stadtwerke-Fahrzeug',
   ambulance: 'Rettungswagen (RTW)',
   hearse: 'Leichenwagen (Bestattung)',
+  garbage_truck: 'Müllwagen (Stadtreinigung)',
+  snowplow: 'Winterdienst-Schneepflug',
 };
 
 const POL_DE: Record<PoliticalOrientation, string> = {

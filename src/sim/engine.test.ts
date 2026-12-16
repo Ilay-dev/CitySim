@@ -7,7 +7,9 @@ import {
   computeCityStats,
   getInspectorSnapshot,
   recalculatePowerGrid,
+  resolveActiveStrike,
   runMayorElection,
+  spawnTornado,
   stepWorld,
   triggerCityEvent,
   triggerNuclearMeltdown,
@@ -254,4 +256,31 @@ test('single-width roads, cemeteries, hearses, helicopters, bus lines, rural far
   world.speedMultiplier = 0.5;
   stepWorld(world, 0.05);
   assert.ok(Number.isFinite(world.timeOfDay));
+});
+
+test('all 15 new city systems generate, simulate, and resolve cleanly', () => {
+  const world = generateCity(4242);
+
+  assert.ok(world.buildings.some((b) => b.type === 'recycling_center'), 'Should generate recycling center');
+  assert.ok(world.buildings.some((b) => b.type === 'university'), 'Should generate university');
+  assert.ok(world.buildings.some((b) => b.type === 'stadium'), 'Should generate football stadium');
+  assert.ok(world.buildings.some((b) => b.type === 'courthouse'), 'Should generate courthouse');
+  assert.ok(world.buildings.some((b) => b.type === 'animal_shelter'), 'Should generate animal shelter');
+  assert.ok(world.buildings.some((b) => b.type === 'outdoor_pool'), 'Should generate summer outdoor pool');
+  assert.ok(world.vehicles.some((v) => v.kind === 'garbage_truck'), 'Should spawn garbage trucks');
+  assert.ok(world.vehicles.some((v) => v.kind === 'snowplow'), 'Should spawn winter snowplows');
+  assert.ok(world.helicopters.some((h) => h.kind === 'firefighting'), 'Should spawn firefighting helicopter');
+  assert.ok(world.citizens.some((c) => c.hasDog), 'Should have citizens with pet dogs');
+
+  // Tornado disaster
+  spawnTornado(world, 1500, 1500);
+  assert.ok(world.tornado && world.tornado.active, 'Tornado should activate');
+  stepWorld(world, 0.05);
+  assert.ok(Number.isFinite(world.tornado.x) && Number.isFinite(world.tornado.y));
+
+  // Union strike resolution
+  world.activeStrike = 'garbage';
+  world.strikeTimer = 50;
+  assert.equal(resolveActiveStrike(world), true);
+  assert.equal(world.activeStrike, 'none');
 });

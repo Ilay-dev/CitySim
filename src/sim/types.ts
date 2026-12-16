@@ -37,6 +37,12 @@ export type TileType =
   | 'bus_stop'
   | 'crop_field'
   | 'animal_farm'
+  | 'recycling_center'
+  | 'university'
+  | 'stadium'
+  | 'courthouse'
+  | 'animal_shelter'
+  | 'outdoor_pool'
   | 'factory'
   | 'landmark'
   | 'hospital'
@@ -73,6 +79,12 @@ export type BuildingTileType =
   | 'car_dealership'
   | 'cemetery'
   | 'animal_farm'
+  | 'recycling_center'
+  | 'university'
+  | 'stadium'
+  | 'courthouse'
+  | 'animal_shelter'
+  | 'outdoor_pool'
   | 'factory'
   | 'landmark'
   | 'hospital'
@@ -126,7 +138,10 @@ export type RoofStyle =
   | 'car_showroom'
   | 'substation_yard'
   | 'sewage_basins'
-  | 'cemetery_chapel';
+  | 'cemetery_chapel'
+  | 'stadium_bowl'
+  | 'university_dome'
+  | 'pool_deck';
 
 export type BuildingTier = 'standard' | 'luxus' | 'verfallen';
 
@@ -185,6 +200,13 @@ export type ToolMode =
   | 'bus_stop'
   | 'crop_field'
   | 'animal_farm'
+  | 'recycling_center'
+  | 'university'
+  | 'stadium'
+  | 'courthouse'
+  | 'animal_shelter'
+  | 'outdoor_pool'
+  | 'tornado'
   | 'signal'
   | 'fire'
   | 'cut_power'
@@ -236,6 +258,11 @@ export type CitizenActivity =
   | 'cemetery_visit'
   | 'funeral'
   | 'bus_wait'
+  | 'wedding'
+  | 'dog_walk'
+  | 'stadium_match'
+  | 'university_study'
+  | 'court_trial'
   | 'gym'
   | 'casino'
   | 'doctor'
@@ -358,6 +385,8 @@ export interface Tile {
   hasBikeLane: boolean;
   hasBusStop?: boolean;
   hasStreetLamp?: boolean;
+  garbageLevel?: number; // 0..100
+  snowDepth?: number; // 0..1 cleared by snowplows
   constructionTimer: number; // >0 = road or building Baustelle blocking traffic/sidewalk
   radiation: number; // 0..100 after nuclear meltdown
   hasParkedCar: boolean;
@@ -444,6 +473,9 @@ export interface Citizen {
   workTile: GridPoint;
   workBuildingId: string | null;
   partnerId: string | null;
+  married?: boolean;
+  hasDog?: boolean;
+  dogColor?: string;
   relationshipDays: number;
   pregnantTimer: number; // >0 counts down to hospital birth
   parentIds: string[];
@@ -498,7 +530,9 @@ export type VehicleKind =
   | 'fire_truck'
   | 'utility_truck'
   | 'ambulance'
-  | 'hearse';
+  | 'hearse'
+  | 'garbage_truck'
+  | 'snowplow';
 
 export interface Vehicle {
   id: string;
@@ -537,6 +571,7 @@ export interface BusLine {
 
 export interface HelicopterEntity {
   id: string;
+  kind?: 'rescue' | 'firefighting';
   x: number;
   y: number;
   altitude: number; // 0..1
@@ -547,6 +582,25 @@ export interface HelicopterEntity {
   assignedIncidentId: string | null;
   phase: 'idle' | 'flying_to' | 'hovering' | 'returning';
   timer: number;
+}
+
+export interface TornadoEntity {
+  active: boolean;
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  remaining: number;
+  radius: number;
+}
+
+export type StrikeType = 'none' | 'transit' | 'garbage' | 'utilities';
+
+export interface ResearchState {
+  points: number;
+  fusionGridUnlocked: boolean;
+  eMobilityUnlocked: boolean;
+  medBreakthroughUnlocked: boolean;
 }
 
 export interface GraveRecord {
@@ -622,7 +676,11 @@ export type CityEventType =
   | 'new_years_eve'
   | 'river_flood'
   | 'klimakleber_action'
-  | 'police_raid';
+  | 'police_raid'
+  | 'football_match'
+  | 'weekly_market'
+  | 'tornado'
+  | 'hailstorm';
 
 export interface CityEvent {
   id: string;
@@ -805,6 +863,14 @@ export interface WorldState {
   busLines: BusLine[];
   helicopters: HelicopterEntity[];
   graves: GraveRecord[];
+  tornado: TornadoEntity | null;
+  activeStrike: StrikeType;
+  strikeTimer: number;
+  research: ResearchState;
+  gentrifiedCount: number;
+  weddingsCount: number;
+  divorcesCount: number;
+  trialsCount: number;
   airportTile: GridPoint | null;
   airplanes: AirplaneEntity[];
   citizens: Citizen[];
@@ -887,6 +953,11 @@ export interface CityStats {
   cemeteryCount: number;
   gravesCount: number;
   foodSupplyPct: number;
+  avgGarbage: number;
+  activeStrike: StrikeType;
+  researchPoints: number;
+  dogsCount: number;
+  weddingsCount: number;
   activeVehicles: number;
   drivingVehicles: number;
   activeIncidents: number;

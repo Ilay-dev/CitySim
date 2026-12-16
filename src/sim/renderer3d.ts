@@ -21,6 +21,8 @@ import { tileIndex } from './pathfinding';
 export interface Render3DOptions {
   camera: CameraState;
   projection: 'perspective' | 'orthographic';
+  undergroundXRay?: boolean;
+  povTarget?: SelectionTarget | null;
   overlay: OverlayMode;
   selection: SelectionTarget | null;
   activeTool: ToolMode;
@@ -438,6 +440,8 @@ export class CityThreeRenderer {
   private powerOverheadGroup = new THREE.Group();
   private overlayGroup = new THREE.Group();
   private busLineGroup = new THREE.Group();
+  private undergroundGroup = new THREE.Group();
+  private fxDynamicGroup = new THREE.Group(); // Tornado, 3D Cranes, Dogs, X-Ray U-Bahn Trains!
   private interiorGroup = new THREE.Group();
   private dynamicGroup = new THREE.Group();
   private heliGroup = new THREE.Group();
@@ -460,6 +464,7 @@ export class CityThreeRenderer {
   private lastOverlayMode: OverlayMode = 'normal';
   private lastSelectedBuildingId: string | null = null;
   private lastSelectedBusLineId: string | null = null;
+  private lastUndergroundActive = false;
   private viewportAspect = 16 / 9;
 
   private dummy = new THREE.Object3D();
@@ -553,6 +558,8 @@ export class CityThreeRenderer {
     this.scene.add(this.powerOverheadGroup);
     this.scene.add(this.overlayGroup);
     this.scene.add(this.busLineGroup);
+    this.scene.add(this.undergroundGroup);
+    this.scene.add(this.fxDynamicGroup);
     this.scene.add(this.interiorGroup);
     this.scene.add(this.dynamicGroup);
     this.scene.add(this.heliGroup);
@@ -787,6 +794,76 @@ export class CityThreeRenderer {
         hall.castShadow = true;
         grp.add(hall);
         roofObjects.push(hall);
+      } else if (b.type === 'stadium') {
+        // #5 Football Stadium Arena with green pitch, white outer bowl & 4 floodlight towers!
+        const bowlMat = new THREE.MeshStandardMaterial({ color: '#e2e8f0', roughness: 0.45, metalness: 0.15 });
+        const wallH = 26;
+        const tWall = 12;
+        const north = new THREE.Mesh(new THREE.BoxGeometry(bw, wallH, tWall), bowlMat);
+        north.position.set(0, wallH * 0.5, -bd * 0.5 + tWall * 0.5);
+        const south = new THREE.Mesh(new THREE.BoxGeometry(bw, wallH, tWall), bowlMat);
+        south.position.set(0, wallH * 0.5, bd * 0.5 - tWall * 0.5);
+        const west = new THREE.Mesh(new THREE.BoxGeometry(tWall, wallH, bd - tWall * 2), bowlMat);
+        west.position.set(-bw * 0.5 + tWall * 0.5, wallH * 0.5, 0);
+        const east = new THREE.Mesh(new THREE.BoxGeometry(tWall, wallH, bd - tWall * 2), bowlMat);
+        east.position.set(bw * 0.5 - tWall * 0.5, wallH * 0.5, 0);
+        north.castShadow = south.castShadow = west.castShadow = east.castShadow = true;
+        grp.add(north, south, west, east);
+        wallMesh = north;
+
+        const pitch = new THREE.Mesh(
+          new THREE.BoxGeometry(bw - tWall * 2, 1.5, bd - tWall * 2),
+          new THREE.MeshStandardMaterial({ color: '#22c55e', roughness: 0.85 })
+        );
+        pitch.position.y = 0.8;
+        grp.add(pitch);
+
+        // 4 Corner Floodlight Towers
+        const poleMat = new THREE.MeshStandardMaterial({ color: '#64748b', metalness: 0.6 });
+        const lampMat = new THREE.MeshBasicMaterial({ color: '#fef9c3' });
+        for (const sx of [-1, 1]) {
+          for (const sz of [-1, 1]) {
+            const mast = new THREE.Mesh(new THREE.CylinderGeometry(1, 1.5, 42, 6), poleMat);
+            mast.position.set(sx * (bw * 0.46), 21, sz * (bd * 0.46));
+            const head = new THREE.Mesh(new THREE.BoxGeometry(6, 3, 2.5), lampMat);
+            head.position.set(sx * (bw * 0.46), 43, sz * (bd * 0.46));
+            grp.add(mast, head);
+            roofObjects.push(head);
+          }
+        }
+      } else if (b.type === 'outdoor_pool') {
+        // #2 Summer Outdoor Pool (Freibad)
+        const deck = new THREE.Mesh(
+          new THREE.BoxGeometry(bw, 2, bd),
+          new THREE.MeshStandardMaterial({ color: '#e7e5e4', roughness: 0.75 })
+        );
+        deck.position.y = 1;
+        grp.add(deck);
+        const pool = new THREE.Mesh(
+          new THREE.BoxGeometry(bw * 0.72, 2.4, bd * 0.62),
+          new THREE.MeshStandardMaterial({ color: '#0ea5e9', roughness: 0.08, metalness: 0.45 })
+        );
+        pool.position.y = 1.1;
+        grp.add(pool);
+        wallMesh = deck;
+      } else if (b.type === 'university') {
+        // #3 University Campus with Central Copper Dome
+        const main = new THREE.Mesh(
+          new THREE.BoxGeometry(bw, bh, bd),
+          new THREE.MeshStandardMaterial({ color: '#e6dfd1', map: facadeTex, roughness: 0.68 })
+        );
+        main.position.y = bh * 0.5;
+        main.castShadow = true;
+        grp.add(main);
+        wallMesh = main;
+        const dome = new THREE.Mesh(
+          new THREE.SphereGeometry(Math.min(bw, bd) * 0.28, 16, 10, 0, Math.PI * 2, 0, Math.PI * 0.5),
+          new THREE.MeshStandardMaterial({ color: '#3b8c78', roughness: 0.35, metalness: 0.45 })
+        );
+        dome.position.y = bh;
+        dome.castShadow = true;
+        grp.add(dome);
+        roofObjects.push(dome);
       } else if (b.type === 'cemetery') {
         // Peaceful Cemetery: green lawn, stone wall, small chapel, rows of marble gravestones & cypress trees!
         const lawn = new THREE.Mesh(
@@ -1625,7 +1702,7 @@ export class CityThreeRenderer {
     if (this.citizenBodyInstanced.instanceColor) this.citizenBodyInstanced.instanceColor.needsUpdate = true;
     if (this.citizenHeadInstanced.instanceColor) this.citizenHeadInstanced.instanceColor.needsUpdate = true;
 
-    // 8. 3D Rescue Helicopters (ADAC Christoph) with spinning rotors!
+    // 8. 3D Rescue & Firefighting Helicopters with spinning rotors!
     this.clearGroup(this.heliGroup);
     for (const h of world.helicopters) {
       const hg = new THREE.Group();
@@ -1633,14 +1710,15 @@ export class CityThreeRenderer {
       hg.position.set(h.x, elev, h.y);
       hg.rotation.y = -h.angle;
 
+      const isFire = h.kind === 'firefighting';
       const body = new THREE.Mesh(
         new THREE.BoxGeometry(16, 6, 7),
-        new THREE.MeshStandardMaterial({ color: '#facc15', roughness: 0.25, metalness: 0.35 })
+        new THREE.MeshStandardMaterial({ color: isFire ? '#dc2626' : '#facc15', roughness: 0.25, metalness: 0.35 })
       );
       body.castShadow = true;
       const tail = new THREE.Mesh(
         new THREE.BoxGeometry(14, 2.5, 2.2),
-        new THREE.MeshStandardMaterial({ color: '#dc2626', roughness: 0.35 })
+        new THREE.MeshStandardMaterial({ color: isFire ? '#f8fafc' : '#dc2626', roughness: 0.35 })
       );
       tail.position.set(-13, 1, 0);
       const rotor = new THREE.Mesh(
@@ -1651,6 +1729,118 @@ export class CityThreeRenderer {
       rotor.rotation.y = h.rotorPhase;
       hg.add(body, tail, rotor);
       this.heliGroup.add(hg);
+    }
+
+    // 8B. #18 Underground 3D X-Ray Mode (Subway Tunnels, Sewage Pipes, Underground Power Cables)
+    const xRayOn = Boolean(opts.undergroundXRay);
+    const groundMat = this.terrainMesh.material as THREE.MeshStandardMaterial;
+    if (xRayOn !== this.lastUndergroundActive) {
+      this.lastUndergroundActive = xRayOn;
+      groundMat.transparent = xRayOn;
+      groundMat.opacity = xRayOn ? 0.28 : 1.0;
+      groundMat.needsUpdate = true;
+      this.clearGroup(this.undergroundGroup);
+      if (xRayOn) {
+        // 3D U-Bahn tunnels at y = -16
+        for (const line of world.subwayLines) {
+          if (line.stationTiles.length < 2) continue;
+          const pts = line.stationTiles.map((st) => new THREE.Vector3((st.x + 0.5) * TILE_SIZE, -16, (st.y + 0.5) * TILE_SIZE));
+          const curve = new THREE.CatmullRomCurve3(pts);
+          const tube = new THREE.Mesh(
+            new THREE.TubeGeometry(curve, line.stationTiles.length * 6, 4.2, 8, false),
+            new THREE.MeshStandardMaterial({ color: line.color, roughness: 0.4, metalness: 0.3 })
+          );
+          this.undergroundGroup.add(tube);
+        }
+        // Underground sewage pipes at y = -9 & underground power conduits at y = -5
+        const sewPos: number[] = [];
+        for (const s of world.sewageEdges) sewPos.push(s.x1, -9, s.y1, s.x2, -9, s.y2);
+        if (sewPos.length > 0) {
+          const g = new THREE.BufferGeometry();
+          g.setAttribute('position', new THREE.Float32BufferAttribute(sewPos, 3));
+          this.undergroundGroup.add(new THREE.LineSegments(g, new THREE.LineBasicMaterial({ color: '#14b8a6' })));
+        }
+        const powPos: number[] = [];
+        for (const e of world.powerEdges) {
+          if (e.lineKind === 'underground') powPos.push(e.x1, -5, e.y1, e.x2, -5, e.y2);
+        }
+        if (powPos.length > 0) {
+          const g = new THREE.BufferGeometry();
+          g.setAttribute('position', new THREE.Float32BufferAttribute(powPos, 3));
+          this.undergroundGroup.add(new THREE.LineSegments(g, new THREE.LineBasicMaterial({ color: '#38bdf8' })));
+        }
+      }
+    }
+
+    // 8C. Dynamic 3D FX: #10 Tornado Funnel, #19 Rotating Construction Cranes, #11 Pet Dogs, #18 Underground Trains!
+    this.clearGroup(this.fxDynamicGroup);
+    if (world.tornado && world.tornado.active) {
+      const tor = world.tornado;
+      const tGrp = new THREE.Group();
+      tGrp.position.set(tor.x, 0, tor.y);
+      const funnelMat = new THREE.MeshStandardMaterial({ color: '#64748b', transparent: true, opacity: 0.72, roughness: 0.9 });
+      for (let r = 0; r < 7; r++) {
+        const rad = 6 + r * 7.5;
+        const ring = new THREE.Mesh(new THREE.CylinderGeometry(rad * 1.15, rad * 0.85, 16, 12), funnelMat);
+        ring.position.set(
+          Math.sin(world.elapsedRealSeconds * 6 + r * 0.8) * (r * 1.8),
+          8 + r * 15,
+          Math.cos(world.elapsedRealSeconds * 6 + r * 0.8) * (r * 1.8)
+        );
+        tGrp.add(ring);
+      }
+      this.fxDynamicGroup.add(tGrp);
+    }
+
+    // #19 3D Rotating Tower Cranes on buildings currently under construction!
+    for (const b of world.buildings) {
+      if (b.constructionProgress >= 1) continue;
+      const bx = (b.x + b.w * 0.5) * TILE_SIZE;
+      const bz = (b.y + b.h * 0.5) * TILE_SIZE;
+      const bh = Math.max(18, b.height * 16);
+      const craneMat = new THREE.MeshStandardMaterial({ color: '#eab308', roughness: 0.45, metalness: 0.4 });
+      const mast = new THREE.Mesh(new THREE.BoxGeometry(3, bh + 28, 3), craneMat);
+      mast.position.set(bx, (bh + 28) * 0.5, bz);
+      const jib = new THREE.Mesh(new THREE.BoxGeometry(36, 2.2, 2.2), craneMat);
+      jib.position.set(bx, bh + 27, bz);
+      jib.rotation.y = world.elapsedRealSeconds * 0.55 + b.x;
+      this.fxDynamicGroup.add(mast, jib);
+    }
+
+    // #11 3D Pet Dogs walking alongside their owners!
+    let dogsDrawn = 0;
+    for (let i = 0; i < outdoorCitizens.length && dogsDrawn < 45; i++) {
+      const c = outdoorCitizens[i];
+      if (!c.hasDog) continue;
+      const dog = new THREE.Mesh(
+        new THREE.BoxGeometry(3.2, 2.0, 1.8),
+        new THREE.MeshStandardMaterial({ color: c.dogColor ?? '#a16207', roughness: 0.85 })
+      );
+      dog.position.set(c.x + 5, 1.1, c.y + 4);
+      this.fxDynamicGroup.add(dog);
+      dogsDrawn++;
+    }
+
+    // #18 Animated 3D Underground U-Bahn Trains in X-Ray mode!
+    if (xRayOn) {
+      for (const line of world.subwayLines) {
+        if (line.stationTiles.length < 2) continue;
+        const segCount = line.stationTiles.length - 1;
+        const posF = line.trainProgress * segCount;
+        const seg = Math.min(segCount - 1, Math.floor(posF));
+        const frac = posF - seg;
+        const a = line.stationTiles[seg];
+        const b = line.stationTiles[seg + 1];
+        const tx = ((a.x + (b.x - a.x) * frac) + 0.5) * TILE_SIZE;
+        const tz = ((a.y + (b.y - a.y) * frac) + 0.5) * TILE_SIZE;
+        const train = new THREE.Mesh(
+          new THREE.BoxGeometry(18, 6, 7),
+          new THREE.MeshBasicMaterial({ color: '#facc15' })
+        );
+        train.position.set(tx, -16, tz);
+        train.rotation.y = -Math.atan2(b.y - a.y, b.x - a.x);
+        this.fxDynamicGroup.add(train);
+      }
     }
 
     // 9. Particles
@@ -1670,10 +1860,36 @@ export class CityThreeRenderer {
     this.fireInstanced.instanceMatrix.needsUpdate = true;
     if (this.fireInstanced.instanceColor) this.fireInstanced.instanceColor.needsUpdate = true;
 
-    // 10. Gently animate river water shimmer + render Active 3D Camera!
+    // 10. Gently animate river water shimmer + render Active 3D Camera (or #15 POV Ride-Along Camera!)
     this.waterRippleTex.offset.x = (world.elapsedRealSeconds * 0.04) % 1;
     this.waterRippleTex.offset.y = (world.elapsedRealSeconds * 0.025) % 1;
-    this.syncCamera(cam, projection);
+    let usedPov = false;
+    if (opts.povTarget && projection === 'perspective') {
+      if (opts.povTarget.kind === 'vehicle') {
+        const pv = world.vehicles.find((v) => v.id === opts.povTarget?.id);
+        if (pv) {
+          const eyeH = pv.kind === 'bus' || pv.kind === 'truck' ? 11.5 : 7.5;
+          const fx = Math.cos(pv.angle);
+          const fz = Math.sin(pv.angle);
+          this.perspCamera.position.set(pv.x + fx * 3, eyeH, pv.y + fz * 3);
+          this.perspCamera.lookAt(pv.x + fx * 140, eyeH - 2, pv.y + fz * 140);
+          this.perspCamera.updateMatrixWorld();
+          usedPov = true;
+        }
+      } else if (opts.povTarget.kind === 'citizen') {
+        const pc = world.citizens.find((c) => c.id === opts.povTarget?.id);
+        if (pc) {
+          const ang = Math.atan2(pc.vy || 0.01, pc.vx || 1);
+          this.perspCamera.position.set(pc.x, 9.5, pc.y);
+          this.perspCamera.lookAt(pc.x + Math.cos(ang) * 110, 8, pc.y + Math.sin(ang) * 110);
+          this.perspCamera.updateMatrixWorld();
+          usedPov = true;
+        }
+      }
+    }
+    if (!usedPov) {
+      this.syncCamera(cam, projection);
+    }
     this.renderer.render(this.scene, this.getActiveCamera());
 
     // 11. Crisp 2D HUD overlay labels
@@ -1831,6 +2047,8 @@ export class CityThreeRenderer {
     this.clearGroup(this.powerOverheadGroup);
     this.clearGroup(this.overlayGroup);
     this.clearGroup(this.busLineGroup);
+    this.clearGroup(this.undergroundGroup);
+    this.clearGroup(this.fxDynamicGroup);
     this.clearGroup(this.interiorGroup);
     this.clearGroup(this.heliGroup);
     this.envMap.dispose();

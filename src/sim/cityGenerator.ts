@@ -629,9 +629,15 @@ export function generateCity(seedInput?: number): WorldState {
                         ? 'sewage_basins'
                         : type === 'cemetery'
                           ? 'cemetery_chapel'
-                          : type === 'animal_farm'
-                            ? 'farm_barn'
-                            : type === 'prison'
+                          : type === 'stadium'
+                            ? 'stadium_bowl'
+                            : type === 'university'
+                              ? 'university_dome'
+                              : type === 'outdoor_pool'
+                                ? 'pool_deck'
+                                : type === 'animal_farm'
+                                  ? 'farm_barn'
+                                  : type === 'prison'
                     ? 'prison_yard'
                     : type === 'casino'
                       ? 'casino_neon'
@@ -679,9 +685,21 @@ export function generateCity(seedInput?: number): WorldState {
                               ? '#0f766e'
                               : type === 'cemetery'
                                 ? '#4b5e4c'
-                                : type === 'animal_farm'
-                                  ? '#9a3412'
-                                  : type === 'coal_plant'
+                                : type === 'stadium'
+                                  ? '#e2e8f0'
+                                  : type === 'university'
+                                    ? '#92400e'
+                                    : type === 'courthouse'
+                                      ? '#57534e'
+                                      : type === 'recycling_center'
+                                        ? '#15803d'
+                                        : type === 'animal_shelter'
+                                          ? '#d97706'
+                                          : type === 'outdoor_pool'
+                                            ? '#0284c7'
+                                            : type === 'animal_farm'
+                                              ? '#9a3412'
+                                              : type === 'coal_plant'
                           ? '#3b3f47'
                           : type === 'subway_station'
                             ? '#1d4ed8'
@@ -961,6 +979,14 @@ export function generateCity(seedInput?: number): WorldState {
   tryPlaceRectNear(18, Math.floor(GRID_H * 0.35), 2, 2, 'animal_farm', 'Bio-Milchhof West', 20, false, { roofStyle: 'farm_barn', height: 1.5 });
   tryPlaceRectNear(GRID_W - 20, Math.floor(GRID_H * 0.65), 2, 2, 'animal_farm', 'Weidehof Ost', 20, false, { roofStyle: 'farm_barn', height: 1.5 });
   tryPlaceRectNear(16, Math.floor(GRID_H * 0.7), 2, 2, 'animal_farm', 'Geflügel- & Schafhof', 20, false, { roofStyle: 'farm_barn', height: 1.4 });
+
+  // Recycling Center, University, Football Stadium, Courthouse, Animal Shelter & Summer Outdoor Pool!
+  tryPlaceRectNear(indX - 10, indY - 10, 2, 2, 'recycling_center', 'Wertstoffhof & Müllabfuhr', 24, true, { height: 1.6 });
+  tryPlaceRectNear(cx - 12, cy - 18, 3, 2, 'university', 'Technische Universität', 24, true, { roofStyle: 'university_dome', height: 2.9 });
+  tryPlaceRectNear(cx + 24, cy + 18, 4, 3, 'stadium', 'Metropol-Stadion Arena', 28, true, { roofStyle: 'stadium_bowl', height: 2.6 });
+  tryPlaceRectNear(cx + 8, cy - 10, 2, 2, 'courthouse', 'Amtsgericht Mitte', 20, true, { roofStyle: 'civic_slate', height: 2.5 });
+  tryPlaceRectNear(cx - 20, cy + 8, 2, 1, 'animal_shelter', 'Tierheim Sonnenschein', 22, true, { height: 1.3 });
+  tryPlaceRectNear(cx + 16, cy - 22, 3, 2, 'outdoor_pool', 'Sommer-Freibad Isar', 24, true, { roofStyle: 'pool_deck', height: 0.9 });
   tryPlaceRectNear(
     Math.round(cx + Math.cos(parkAngle + 1.1) * 42),
     Math.round(cy + Math.sin(parkAngle + 1.1) * 32),
@@ -1268,6 +1294,9 @@ export function generateCity(seedInput?: number): WorldState {
       workTile: workCell,
       workBuildingId: workB?.id ?? null,
       partnerId: null,
+      married: false,
+      hasDog: rng() < 0.18,
+      dogColor: pick(rng, ['#a16207', '#d6d3d1', '#78350f', '#292524', '#eab308']),
       relationshipDays: 0,
       pregnantTimer: 0,
       parentIds: [],
@@ -1521,21 +1550,60 @@ export function generateCity(seedInput?: number): WorldState {
     }
   }
 
-  // 2 Rescue Helicopters (Rettungshelikopter / ADAC Christoph) stationed at Hospitals!
+  // 3 Garbage Trucks (Müllabfuhr) & 2 Snowplows (Winterdienst) with real drivers!
+  for (let i = 0; i < 3 && roadTiles.length > 0; i++) {
+    const rt = roadTiles[Math.floor(rng() * roadTiles.length)];
+    const drv = assignWorkerDriver('Müllwerker/in', 2850);
+    const v = spawnVehicle('garbage_truck', { x: rt.x, y: rt.y }, drv?.id ?? null, { color: '#ea580c', state: 'driving' });
+    if (drv) {
+      v.driverCitizenId = drv.id;
+      v.destinationLabel = 'Müllabfuhr-Tour';
+      drv.inVehicleId = v.id;
+    }
+  }
+  for (let i = 0; i < 2 && roadTiles.length > 0; i++) {
+    const rt = roadTiles[Math.floor(rng() * roadTiles.length)];
+    const drv = assignWorkerDriver('Winterdienst-Fahrer/in', 2950);
+    const v = spawnVehicle('snowplow', { x: rt.x, y: rt.y }, drv?.id ?? null, { color: '#f97316', state: 'parked' });
+    if (drv) {
+      v.driverCitizenId = drv.id;
+      v.destinationLabel = 'Winterdienst Bereitschaft';
+    }
+  }
+
+  // 2 Rescue Helicopters (ADAC Christoph) at Hospitals + 1 Firefighting Helicopter (Löschhubschrauber) at Fire Station!
   const hospitals = buildings.filter((b) => b.type === 'hospital');
-  const helicopters: HelicopterEntity[] = hospitals.slice(0, 2).map((h, idx) => ({
-    id: `heli-${nextId++}`,
-    x: (h.x + h.w * 0.5) * TILE_SIZE,
-    y: (h.y + h.h * 0.5) * TILE_SIZE,
-    altitude: 0,
-    angle: idx * Math.PI,
-    rotorPhase: 0,
-    homeTile: { x: h.x, y: h.y },
-    targetTile: null,
-    assignedIncidentId: null,
-    phase: 'idle',
-    timer: 0,
-  }));
+  const fireStations = buildings.filter((b) => b.type === 'fire_station');
+  const helicopters: HelicopterEntity[] = [
+    ...hospitals.slice(0, 2).map((h, idx) => ({
+      id: `heli-${nextId++}`,
+      kind: 'rescue' as const,
+      x: (h.x + h.w * 0.5) * TILE_SIZE,
+      y: (h.y + h.h * 0.5) * TILE_SIZE,
+      altitude: 0,
+      angle: idx * Math.PI,
+      rotorPhase: 0,
+      homeTile: { x: h.x, y: h.y },
+      targetTile: null,
+      assignedIncidentId: null,
+      phase: 'idle' as const,
+      timer: 0,
+    })),
+    ...fireStations.slice(0, 1).map((fs) => ({
+      id: `heli-fire-${nextId++}`,
+      kind: 'firefighting' as const,
+      x: (fs.x + fs.w * 0.5) * TILE_SIZE,
+      y: (fs.y + fs.h * 0.5) * TILE_SIZE,
+      altitude: 0,
+      angle: 0,
+      rotorPhase: 0,
+      homeTile: { x: fs.x, y: fs.y },
+      targetTile: null,
+      assignedIncidentId: null,
+      phase: 'idle' as const,
+      timer: 0,
+    })),
+  ];
   const graves: GraveRecord[] = [];
   const policeStations = buildings.filter((b) => b.type === 'police_station');
   for (let i = 0; i < 4; i++) {
@@ -1588,6 +1656,19 @@ export function generateCity(seedInput?: number): WorldState {
     busLines,
     helicopters,
     graves,
+    tornado: null,
+    activeStrike: 'none',
+    strikeTimer: 0,
+    research: {
+      points: 0,
+      fusionGridUnlocked: false,
+      eMobilityUnlocked: false,
+      medBreakthroughUnlocked: false,
+    },
+    gentrifiedCount: 0,
+    weddingsCount: 0,
+    divorcesCount: 0,
+    trialsCount: 0,
     airportTile,
     airplanes,
     citizens,
@@ -1864,6 +1945,18 @@ export function nameForTile(type: TileType, rng: () => number, seq: number): str
       return 'Ackerfeld';
     case 'animal_farm':
       return `Tierfarm ${(seq % 6) + 1}`;
+    case 'recycling_center':
+      return `Wertstoffhof ${(seq % 4) + 1}`;
+    case 'university':
+      return `Universität ${(seq % 3) + 1}`;
+    case 'stadium':
+      return `Stadion Arena ${(seq % 3) + 1}`;
+    case 'courthouse':
+      return `Amtsgericht ${(seq % 3) + 1}`;
+    case 'animal_shelter':
+      return `Tierheim ${(seq % 4) + 1}`;
+    case 'outdoor_pool':
+      return `Freibad ${(seq % 4) + 1}`;
     case 'wind_turbine':
       return `Windkraftanlage ${(seq % 16) + 1}`;
     case 'factory':

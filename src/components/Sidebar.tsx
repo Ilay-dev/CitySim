@@ -45,6 +45,7 @@ interface SidebarProps {
   onResetSettings: () => void;
   onTriggerCityEvent: (type: CityEventType) => void;
   onTriggerElection: () => void;
+  onResolveStrike: () => void;
   onOpenNewspaper: () => void;
   onNewCity: () => void;
   onJumpToTile: (tx: number, ty: number) => void;
@@ -81,6 +82,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
   onResetSettings,
   onTriggerCityEvent,
   onTriggerElection,
+  onResolveStrike,
   onOpenNewspaper,
   onNewCity,
   onJumpToTile,
@@ -292,6 +294,21 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 valueClass={stats.foodSupplyPct >= 75 ? 'text-[#34d399]' : 'text-[#fbbf24]'}
                 sub={`${stats.cemeteryCount} Friedh. · ${stats.gravesCount} Gräber`}
               />
+              <MetricTile
+                label="Forschung & Müll"
+                value={`${stats.researchPoints} FP`}
+                valueClass="text-[#38bdf8]"
+                sub={`Müll ${stats.avgGarbage}% · ${stats.dogsCount} Hunde`}
+              />
+              {stats.activeStrike !== 'none' && (
+                <button
+                  type="button"
+                  onClick={onResolveStrike}
+                  className="col-span-2 py-2 px-3 rounded-xl bg-[#7f1d1d]/80 hover:bg-[#991b1b] border border-[#ef4444]/60 text-xs font-semibold text-[#fef2f2] transition-colors"
+                >
+                  Streik ({stats.activeStrike === 'transit' ? 'ÖPNV' : stats.activeStrike === 'garbage' ? 'Müll' : 'Stadtwerke'}) beilegen (-3.500 €)
+                </button>
+              )}
               <MetricTile
                 label="Ø Miete & Lärm"
                 value={`${stats.avgRent.toLocaleString('de-DE')} €`}
